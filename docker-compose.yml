@@ -1,0 +1,81 @@
+name: helios-quant-terminal
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: helios-web
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - helios-net
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: helios-api
+    ports:
+      - "8000:8000"
+    environment:
+      HELIOS_ENV: production
+      DATABASE_URL: postgresql://helios:helios_quant_dev@timescaledb:5432/helios_marketdata
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - helios-net
+
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    container_name: helios-timescaledb
+    environment:
+      POSTGRES_USER: helios
+      POSTGRES_PASSWORD: helios_quant_dev
+      POSTGRES_DB: helios_marketdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - helios_tsdb_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U helios -d helios_marketdata"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - helios-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: helios-redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - helios_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - helios-net
+
+volumes:
+  helios_tsdb_data:
+  helios_redis_data:
+
+networks:
+  helios-net:
+    driver: bridge

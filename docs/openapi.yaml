@@ -1,0 +1,730 @@
+openapi: 3.1.0
+info:
+  title: HELIOS QUANT TERMINAL — Institutional Quantitative Engine API
+  version: 2.0.0
+  summary: Deterministic FIFO L2 Matching Engine, 500-Bar Strategy Backtester & 2D Grid-Search Optimizer
+  description: |
+    Production FastAPI 3.12 quantitative engine powering **Helios Quant Terminal v2.0**.
+    Exposes deterministic FIFO price-time order book matching, multi-level market sweep VWAP & slippage telemetry,
+    500-bar algorithmic strategy backtesting with Parametric/Historical VaR (95%/99%), and 6x6 Sharpe Ratio Grid-Search optimization.
+  contact:
+    name: Truong Van Tinh (TVT Studio)
+    email: tinhkun102@gmail.com
+    url: https://github.com/tvt987/helios-quant-terminal
+servers:
+  - url: http://localhost:8000
+    description: Local FastAPI Uvicorn development server
+  - url: http://localhost:8080
+    description: Docker Compose Nginx reverse proxy
+tags:
+  - name: System
+    description: Service liveness and engine readiness telemetry
+  - name: Markets
+    description: Multi-asset institutional market metadata and live L2 top-of-book summaries
+  - name: OrderBook
+    description: Deterministic FIFO price-time priority Limit Order Book execution
+  - name: Backtester
+    description: Vectorized 500-bar strategy simulation, VaR analytics, and 2D Sharpe Grid-Search
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Service health and loaded market count
+      operationId: getHealth
+      responses:
+        '200':
+          description: Engine healthy and all 6 order books initialized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /api/v1/markets:
+    get:
+      tags: [Markets]
+      summary: List all 6 supported institutional markets with live L2 quotes & OFI %
+      operationId: getMarkets
+      responses:
+        '200':
+          description: Active multi-asset market registry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketsResponse'
+
+  /api/v1/orderbook:
+    get:
+      tags: [OrderBook]
+      summary: Fetch live L2 order book snapshot (15 bid + 15 ask levels)
+      operationId: getOrderbook
+      parameters:
+        - name: symbol
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MarketSymbol'
+            default: BTC/USDT
+      responses:
+        '200':
+          description: Sorted L2 book depth snapshot with mid-price, spread bps, and OFI %
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderBookSnapshot'
+        '422':
+          description: Unsupported market symbol
+
+  /api/v1/orderbook/match:
+    post:
+      tags: [OrderBook]
+      summary: Submit Limit or Market order against live deterministic FIFO Order Book
+      operationId: matchOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderMatchRequest'
+            examples:
+              marketBuySweep:
+                summary: Market Buy sweep on BTC/USDT
+                value:
+                  symbol: BTC/USDT
+                  side: buy
+                  order_type: market
+                  qty: 2.5
+              limitPartialFill:
+                summary: Marketable Limit Buy with partial fill and resting remainder
+                value:
+                  symbol: XAU/USD
+                  side: buy
+                  order_type: limit
+                  qty: 8.0
+                  price: 2685.5
+      responses:
+        '200':
+          description: Deterministic execution report with fills, VWAP, slippage bps, and post-trade book snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderMatchResponse'
+        '422':
+          description: Validation error (non-positive qty, non-positive/missing limit price, or invalid symbol)
+
+  /api/v1/orderbook/reset:
+    post:
+      tags: [OrderBook]
+      summary: Re-seed all 6 deterministic L2 order books to canonical initial liquidity
+      operationId: resetOrderbooks
+      responses:
+        '200':
+          description: All 6 market order books reset to canonical depth
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketsResponse'
+
+  /api/v1/backtest/run:
+    post:
+      tags: [Backtester]
+      summary: Execute deterministic 500-bar strategy backtest with Sharpe, Sortino, Calmar & 99% VaR
+      operationId: runBacktest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BacktestRequest'
+      responses:
+        '200':
+          description: Full equity curve, benchmark, drawdown series, trades, and VaR analytics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BacktestResponse'
+        '422':
+          description: Validation error (e.g. fast_period >= slow_period or out-of-range parameters)
+
+  /api/v1/backtest/grid-search:
+    post:
+      tags: [Backtester]
+      summary: Execute 2D 6x6 Strategy Parameter Grid-Search Sharpe Heatmap sweep
+      operationId: runGridSearch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GridSearchRequest'
+      responses:
+        '200':
+          description: 6x6 Sharpe & Max Drawdown matrix with globally optimal parameter cell
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GridSearchResponse'
+        '422':
+          description: Validation error
+
+components:
+  schemas:
+    MarketSymbol:
+      type: string
+      enum:
+        - BTC/USDT
+        - ETH/USDT
+        - SOL/USDT
+        - VN30F1M
+        - XAU/USD
+        - NVDA/USD
+
+    StrategyId:
+      type: string
+      enum:
+        - ema-crossover
+        - bb-reversion
+        - vwap-scalper
+        - grid-mm
+
+    HealthResponse:
+      type: object
+      required: [status, service, version, markets_loaded, engine]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+          example: helios-quant-api
+        version:
+          type: string
+          example: 2.0.0
+        markets_loaded:
+          type: integer
+          example: 6
+        engine:
+          type: string
+          example: deterministic-fifo-v2
+
+    MarketSummary:
+      type: object
+      required:
+        - symbol
+        - name
+        - exchange
+        - asset_class
+        - base_price
+        - last_price
+        - tick_size
+        - lot_size
+        - quote_currency
+        - contract_multiplier_usd
+        - max_leverage
+        - best_bid
+        - best_ask
+        - mid_price
+        - spread_bps
+        - ofi_pct
+      properties:
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+        name:
+          type: string
+        exchange:
+          type: string
+        asset_class:
+          type: string
+        base_price:
+          type: number
+        last_price:
+          type: number
+        tick_size:
+          type: number
+        lot_size:
+          type: number
+        quote_currency:
+          type: string
+        contract_multiplier_usd:
+          type: number
+        max_leverage:
+          type: integer
+        best_bid:
+          type: number
+        best_ask:
+          type: number
+        mid_price:
+          type: number
+        spread_bps:
+          type: number
+        ofi_pct:
+          type: number
+
+    MarketsResponse:
+      type: object
+      required: [count, markets]
+      properties:
+        count:
+          type: integer
+        markets:
+          type: array
+          items:
+            $ref: '#/components/schemas/MarketSummary'
+
+    OrderMatchRequest:
+      type: object
+      required: [side, qty]
+      properties:
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+          default: BTC/USDT
+        side:
+          type: string
+          enum: [buy, sell]
+        order_type:
+          type: string
+          enum: [limit, market]
+          default: limit
+        qty:
+          type: number
+          exclusiveMinimum: 0
+        price:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+        client_order_id:
+          type: [string, 'null']
+          maxLength: 64
+
+    FillItem:
+      type: object
+      required: [fill_id, maker_order_id, price, qty, notional_usd, fee_usd, liquidity, timestamp_ns]
+      properties:
+        fill_id:
+          type: string
+        maker_order_id:
+          type: string
+        price:
+          type: number
+        qty:
+          type: number
+        notional_usd:
+          type: number
+        fee_usd:
+          type: number
+        liquidity:
+          type: string
+          enum: [maker, taker]
+        timestamp_ns:
+          type: integer
+
+    BookLevelSnapshot:
+      type: object
+      required: [price, qty, cumulative_qty, order_count]
+      properties:
+        price:
+          type: number
+        qty:
+          type: number
+        cumulative_qty:
+          type: number
+        order_count:
+          type: integer
+
+    OrderBookSnapshot:
+      type: object
+      required:
+        - symbol
+        - best_bid
+        - best_ask
+        - mid_price
+        - spread_abs
+        - spread_bps
+        - ofi_pct
+        - bid_depth_usd
+        - ask_depth_usd
+        - bids
+        - asks
+      properties:
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+        best_bid:
+          type: number
+        best_ask:
+          type: number
+        mid_price:
+          type: number
+        spread_abs:
+          type: number
+        spread_bps:
+          type: number
+        ofi_pct:
+          type: number
+        bid_depth_usd:
+          type: number
+        ask_depth_usd:
+          type: number
+        bids:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookLevelSnapshot'
+        asks:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookLevelSnapshot'
+
+    OrderMatchResponse:
+      type: object
+      required:
+        - order_id
+        - symbol
+        - side
+        - order_type
+        - status
+        - requested_qty
+        - filled_qty
+        - remaining_qty
+        - vwap_price
+        - reference_price
+        - slippage_bps
+        - total_fee_usd
+        - fills
+        - book_snapshot
+      properties:
+        order_id:
+          type: string
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+        side:
+          type: string
+          enum: [buy, sell]
+        order_type:
+          type: string
+          enum: [limit, market]
+        status:
+          type: string
+          enum: [filled, partial-resting, partial-unfilled, resting]
+        requested_qty:
+          type: number
+        filled_qty:
+          type: number
+        remaining_qty:
+          type: number
+        vwap_price:
+          type: number
+        reference_price:
+          type: number
+        slippage_bps:
+          type: number
+        total_fee_usd:
+          type: number
+        fills:
+          type: array
+          items:
+            $ref: '#/components/schemas/FillItem'
+        book_snapshot:
+          $ref: '#/components/schemas/OrderBookSnapshot'
+
+    BacktestRequest:
+      type: object
+      properties:
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+          default: BTC/USDT
+        strategy:
+          $ref: '#/components/schemas/StrategyId'
+          default: ema-crossover
+        fast_period:
+          type: integer
+          minimum: 2
+          maximum: 50
+          default: 9
+        slow_period:
+          type: integer
+          minimum: 4
+          maximum: 120
+          default: 21
+        bb_std_dev:
+          type: number
+          minimum: 0.5
+          maximum: 4.0
+          default: 2.0
+        stop_loss_pct:
+          type: number
+          exclusiveMinimum: 0.1
+          maximum: 50.0
+          default: 2.5
+        take_profit_pct:
+          type: number
+          exclusiveMinimum: 0.1
+          maximum: 100.0
+          default: 5.5
+        leverage:
+          type: number
+          minimum: 1.0
+          maximum: 10.0
+          default: 3.0
+        initial_capital:
+          type: number
+          exclusiveMinimum: 0
+          default: 100000
+        fee_bps:
+          type: number
+          minimum: 0
+          maximum: 100
+          default: 3.5
+        slippage_bps:
+          type: number
+          minimum: 0
+          maximum: 100
+          default: 2.0
+        bar_count:
+          type: integer
+          minimum: 60
+          maximum: 1000
+          default: 500
+
+    BacktestTradeItem:
+      type: object
+      required: [id, side, entry_bar, exit_bar, entry_price, exit_price, net_pnl, return_pct, exit_reason]
+      properties:
+        id:
+          type: integer
+        side:
+          type: string
+          enum: [long, short]
+        entry_bar:
+          type: integer
+        exit_bar:
+          type: integer
+        entry_price:
+          type: number
+        exit_price:
+          type: number
+        net_pnl:
+          type: number
+        return_pct:
+          type: number
+        exit_reason:
+          type: string
+          enum: [signal, stop-loss, take-profit, end-of-test]
+
+    BacktestResponse:
+      type: object
+      required:
+        - symbol
+        - strategy
+        - candles_count
+        - execution_time_ms
+        - initial_capital
+        - final_equity
+        - total_return_pct
+        - buy_and_hold_return_pct
+        - alpha_pct
+        - sharpe_ratio
+        - sortino_ratio
+        - calmar_ratio
+        - max_drawdown_pct
+        - win_rate_pct
+        - profit_factor
+        - total_trades
+        - parametric_var_95_pct
+        - parametric_var_99_pct
+        - historical_var_95_pct
+        - historical_var_99_pct
+        - equity_curve
+        - buy_and_hold_curve
+        - underwater_drawdown
+        - trades
+      properties:
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+        strategy:
+          $ref: '#/components/schemas/StrategyId'
+        candles_count:
+          type: integer
+        execution_time_ms:
+          type: number
+        initial_capital:
+          type: number
+        final_equity:
+          type: number
+        total_return_pct:
+          type: number
+        buy_and_hold_return_pct:
+          type: number
+        alpha_pct:
+          type: number
+        sharpe_ratio:
+          type: number
+        sortino_ratio:
+          type: number
+        calmar_ratio:
+          type: number
+        max_drawdown_pct:
+          type: number
+        win_rate_pct:
+          type: number
+        profit_factor:
+          type: number
+        total_trades:
+          type: integer
+        parametric_var_95_pct:
+          type: number
+        parametric_var_99_pct:
+          type: number
+        historical_var_95_pct:
+          type: number
+        historical_var_99_pct:
+          type: number
+        equity_curve:
+          type: array
+          items:
+            type: number
+        buy_and_hold_curve:
+          type: array
+          items:
+            type: number
+        underwater_drawdown:
+          type: array
+          items:
+            type: number
+        trades:
+          type: array
+          items:
+            $ref: '#/components/schemas/BacktestTradeItem'
+
+    GridSearchRequest:
+      type: object
+      properties:
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+          default: BTC/USDT
+        strategy:
+          $ref: '#/components/schemas/StrategyId'
+          default: ema-crossover
+        mode:
+          type: [string, 'null']
+          enum: [ema-sweep, bb-sweep, null]
+        stop_loss_pct:
+          type: number
+          default: 2.5
+        take_profit_pct:
+          type: number
+          default: 5.5
+        leverage:
+          type: number
+          default: 3.0
+        initial_capital:
+          type: number
+          default: 100000
+        fee_bps:
+          type: number
+          default: 3.5
+        slippage_bps:
+          type: number
+          default: 2.0
+        bar_count:
+          type: integer
+          minimum: 60
+          maximum: 1000
+          default: 500
+
+    GridSearchCellItem:
+      type: object
+      required:
+        - row_index
+        - col_index
+        - row_value
+        - col_value
+        - fast_period
+        - slow_period
+        - bb_std_dev
+        - sharpe_ratio
+        - sortino_ratio
+        - max_drawdown_pct
+        - total_return_pct
+        - win_rate_pct
+        - total_trades
+        - is_optimal
+      properties:
+        row_index:
+          type: integer
+        col_index:
+          type: integer
+        row_value:
+          type: number
+        col_value:
+          type: number
+        fast_period:
+          type: integer
+        slow_period:
+          type: integer
+        bb_std_dev:
+          type: number
+        sharpe_ratio:
+          type: number
+        sortino_ratio:
+          type: number
+        max_drawdown_pct:
+          type: number
+        total_return_pct:
+          type: number
+        win_rate_pct:
+          type: number
+        total_trades:
+          type: integer
+        is_optimal:
+          type: boolean
+
+    GridSearchResponse:
+      type: object
+      required:
+        - symbol
+        - strategy
+        - mode
+        - row_axis_label
+        - col_axis_label
+        - row_values
+        - col_values
+        - cells
+        - optimal_cell
+        - min_sharpe
+        - max_sharpe
+        - candles_count
+        - execution_time_ms
+      properties:
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+        strategy:
+          $ref: '#/components/schemas/StrategyId'
+        mode:
+          type: string
+          enum: [ema-sweep, bb-sweep]
+        row_axis_label:
+          type: string
+        col_axis_label:
+          type: string
+        row_values:
+          type: array
+          items:
+            type: number
+        col_values:
+          type: array
+          items:
+            type: number
+        cells:
+          type: array
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/GridSearchCellItem'
+        optimal_cell:
+          $ref: '#/components/schemas/GridSearchCellItem'
+        min_sharpe:
+          type: number
+        max_sharpe:
+          type: number
+        candles_count:
+          type: integer
+        execution_time_ms:
+          type: number

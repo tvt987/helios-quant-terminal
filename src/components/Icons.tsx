@@ -138,3 +138,20 @@ export const CheckIcon: React.FC<IconProps> = ({ className = 'w-3.5 h-3.5' }) =>
     <path d="M5 12.5 9.5 17 19 7" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+
+export const GridHeatmapIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+    <rect x="3" y="3" width="7" height="7" rx="1" />
+    <rect x="14" y="3" width="7" height="7" rx="1" fill="currentColor" fillOpacity="0.28" />
+    <rect x="3" y="14" width="7" height="7" rx="1" fill="currentColor" fillOpacity="0.18" />
+    <rect x="14" y="14" width="7" height="7" rx="1" />
+  </svg>
+);
+
+export const TargetOptimalIcon: React.FC<IconProps> = ({ className = 'w-3 h-3' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden="true">
+    <circle cx="12" cy="12" r="8" />
+    <circle cx="12" cy="12" r="3" fill="currentColor" />
+    <path d="M12 2v3m0 14v3M2 12h3m14 0h3" strokeLinecap="round" />
+  </svg>
+);

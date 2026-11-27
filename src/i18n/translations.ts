@@ -126,6 +126,15 @@ export interface Translations {
   downloadQuote: string;
   scanVietQr: string;
   close: string;
+  gridSearchTitle: string;
+  gridSearchSubtitle: string;
+  applyOptimal: string;
+  clickCellHint: string;
+  rollingWindow: string;
+  ofiLabel: string;
+  microPriceLabel: string;
+  depthFlowTitle: string;
+  diversificationLabel: string;
 }
 
 export const TRANSLATIONS: Record<Locale, Translations> = {
@@ -277,6 +286,15 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     downloadQuote: 'Download Commercial Quote (.md)',
     scanVietQr: 'Scan MBBank VietQR to lock license',
     close: 'Close',
+    gridSearchTitle: '2D Strategy Parameter Grid-Search Sharpe Heatmap (6×6)',
+    gridSearchSubtitle: 'Deterministic 36-cell sweep over active 500-bar OHLCV series — click any cell to apply parameters directly into the Backtester',
+    applyOptimal: 'Apply Optimal Cell',
+    clickCellHint: 'Click any cell to apply Fast / Slow parameters live',
+    rollingWindow: 'Rolling Window',
+    ofiLabel: 'Order-Flow Imbalance (OFI)',
+    microPriceLabel: 'Microprice',
+    depthFlowTitle: 'Live Cumulative Market Depth & Order-Flow Imbalance (OFI %)',
+    diversificationLabel: 'Diversification Score',
   },
   vi: {
     brandTitle: 'HELIOS QUANT',
@@ -426,5 +444,14 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     downloadQuote: 'Tải Báo Giá Thương Mại (.md)',
     scanVietQr: 'Quét MBBank VietQR để chốt bản quyền',
     close: 'Đóng',
+    gridSearchTitle: 'Bản Đồ Nhiệt Grid-Search 2D Chỉ Số Sharpe (6×6)',
+    gridSearchSubtitle: 'Quét tất định 36 tổ hợp tham số trên chuỗi 500 nến OHLCV — nhấp bất kỳ ô nào để nạp trực tiếp vào bộ Backtest',
+    applyOptimal: 'Áp Dụng Ô Tối Ưu',
+    clickCellHint: 'Nhấp bất kỳ ô nào để nạp trực tiếp tham số Nhanh / Chậm',
+    rollingWindow: 'Cửa Sổ Trượt',
+    ofiLabel: 'Mất Cân Bằng Dòng Lệnh (OFI)',
+    microPriceLabel: 'Giá Vi Mô',
+    depthFlowTitle: 'Độ Sâu Sổ Lệnh Tích Lũy & Mất Cân Bằng Dòng Lệnh (OFI %)',
+    diversificationLabel: 'Điểm Đa Dạng Hóa',
   },
 };

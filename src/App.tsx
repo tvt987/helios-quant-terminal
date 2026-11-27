@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { MARKETS_BY_SYMBOL, MARKET_LIST } from './data/markets';
 import {
   applyLiquidityShock,
@@ -30,7 +30,6 @@ import {
   loadDeskSnapshot,
   saveDeskSnapshot,
 } from './utils/exportAndPayment';
-import { AlgoBacktestLab } from './components/AlgoBacktestLab';
 import {
   CandlestickIcon,
   CpuBacktestIcon,
@@ -43,13 +42,15 @@ import {
   ShieldRiskIcon,
   SunIcon,
 } from './components/Icons';
-import { LicenseModal } from './components/LicenseModal';
 import { OrderBookPanel } from './components/OrderBookPanel';
 import { OrderTicketPanel } from './components/OrderTicketPanel';
 import { PositionsBlotterDock } from './components/PositionsBlotterDock';
 import { QuantChartCanvas } from './components/QuantChartCanvas';
-import { RiskMatrixView } from './components/RiskMatrixView';
 import { ShockLabBar } from './components/ShockLabBar';
+
+const AlgoBacktestLab = React.lazy(() => import('./components/AlgoBacktestLab'));
+const RiskMatrixView = React.lazy(() => import('./components/RiskMatrixView'));
+const LicenseModal = React.lazy(() => import('./components/LicenseModal'));
 
 export const App: React.FC = () => {
   const [theme, setTheme] = useState<ThemeMode>('dark');
@@ -282,7 +283,7 @@ export const App: React.FC = () => {
                   className="text-[9px] font-mono-num px-1.5 py-0.5 rounded font-bold"
                   style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
                 >
-                  v1.0 PRO
+                  v2.0 PRO
                 </span>
               </div>
               <div className="text-[9px] tracking-[0.16em] uppercase" style={{ color: 'var(--text-muted)' }}>
@@ -600,16 +601,40 @@ export const App: React.FC = () => {
         )}
 
         {activeView === 'backtest' && (
-          <AlgoBacktestLab activeSymbol={activeSymbol} locale={locale} t={t} />
+          <Suspense
+            fallback={
+              <div
+                className="panel-card rounded-lg p-8 text-center text-xs font-mono-num"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Loading Quantitative Algorithmic Backtester &amp; Grid-Search Lab...
+              </div>
+            }
+          >
+            <AlgoBacktestLab activeSymbol={activeSymbol} locale={locale} t={t} />
+          </Suspense>
         )}
 
         {activeView === 'risk' && (
-          <RiskMatrixView
-            account={account}
-            risk={risk}
-            t={t}
-            onResetDesk={handleResetDesk}
-          />
+          <Suspense
+            fallback={
+              <div
+                className="panel-card rounded-lg p-8 text-center text-xs font-mono-num"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Loading 6-Asset Rolling Correlation &amp; Risk Matrix Engine...
+              </div>
+            }
+          >
+            <RiskMatrixView
+              account={account}
+              risk={risk}
+              markets={markets}
+              activeSymbol={activeSymbol}
+              t={t}
+              onResetDesk={handleResetDesk}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -623,20 +648,24 @@ export const App: React.FC = () => {
         }}
       >
         <span>
-          HELIOS QUANT TERMINAL • Deterministic Price-Time L2 Engine &amp; Quant Backtester • TVT Studio
+          HELIOS QUANT TERMINAL v2.0 • Deterministic Price-Time L2 Engine, 2D Grid-Search &amp; FastAPI Quant Stack • TVT Studio
         </span>
         <span>
           Simulated Institutional Paper Desk • Zero Custody • Alt+1/2/3 Navigation
         </span>
       </footer>
 
-      {/* Live MBBank VietQR Institutional License Modal */}
-      <LicenseModal
-        open={licenseOpen}
-        locale={locale}
-        t={t}
-        onClose={() => setLicenseOpen(false)}
-      />
+      {/* Live MBBank VietQR Institutional License Modal (Lazy-Loaded) */}
+      {licenseOpen && (
+        <Suspense fallback={null}>
+          <LicenseModal
+            open={licenseOpen}
+            locale={locale}
+            t={t}
+            onClose={() => setLicenseOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

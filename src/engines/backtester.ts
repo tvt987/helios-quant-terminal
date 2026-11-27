@@ -58,19 +58,29 @@ export function runBacktest(
   const closes = candles.map((c) => c.close);
 
   const fastPeriod = Math.max(2, Math.min(50, Math.round(config.fastPeriod)));
-  const slowPeriod = Math.max(fastPeriod + 2, Math.min(120, Math.round(config.slowPeriod)));
+  const slowPeriod = Math.max(fastPeriod + 1, Math.min(120, Math.round(config.slowPeriod)));
   const leverage = Math.max(1, Math.min(10, config.leverage));
   const slRatio = Math.max(0.002, config.stopLossPct / 100);
   const tpRatio = Math.max(0.003, config.takeProfitPct / 100);
   const feeRate = Math.max(0, config.feeBps) / 10_000;
   const slipRate = Math.max(0, config.slippageBps) / 10_000;
 
-  // Precompute technical indicators once in O(N)
-  const emaFast = calculateEMA(closes, fastPeriod);
-  const emaSlow = calculateEMA(closes, slowPeriod);
-  const bb = calculateBollingerBands(closes, Math.max(10, slowPeriod), 2);
-  const vwap = calculateSessionVWAP(candles);
-  const rsi = calculateRSI(closes, Math.max(6, Math.min(21, fastPeriod + 5)));
+  // Precompute only strategy-required technical indicators in O(N) for sub-5ms sweeps
+  const bbStdDev = Math.max(0.5, Math.min(4.0, config.bbStdDev ?? 2));
+  const emaFast = config.strategy === 'ema-crossover' ? calculateEMA(closes, fastPeriod) : [];
+  const emaSlow = config.strategy === 'ema-crossover' ? calculateEMA(closes, slowPeriod) : [];
+  const bb =
+    config.strategy === 'bb-reversion' || config.strategy === 'grid-mm'
+      ? calculateBollingerBands(closes, Math.max(10, slowPeriod), bbStdDev)
+      : { upper: [], middle: [], lower: [], bandwidth: [], percentB: [] };
+  const vwap =
+    config.strategy === 'vwap-scalper' || config.strategy === 'grid-mm'
+      ? calculateSessionVWAP(candles)
+      : [];
+  const rsi =
+    config.strategy === 'vwap-scalper'
+      ? calculateRSI(closes, Math.max(6, Math.min(21, fastPeriod + 5)))
+      : [];
 
   let cash = config.initialCapital;
   let openPos: OpenSimPosition | null = null;

@@ -274,6 +274,7 @@ export interface BacktestConfig {
   strategy: StrategyId;
   fastPeriod: number;
   slowPeriod: number;
+  bbStdDev?: number;
   stopLossPct: number;
   takeProfitPct: number;
   leverage: number;
@@ -347,3 +348,66 @@ export interface BacktestResult {
 }
 
 export type LicenseTier = 'standard' | 'enterprise';
+
+export type GridSearchMode = 'ema-sweep' | 'bb-sweep';
+
+export interface GridSearchCell {
+  rowIndex: number;
+  colIndex: number;
+  rowValue: number;
+  colValue: number;
+  fastPeriod: number;
+  slowPeriod: number;
+  bbStdDev: number;
+  sharpeRatio: number;
+  sortinoRatio: number;
+  calmarRatio: number;
+  maxDrawdownPct: number;
+  totalReturnPct: number;
+  winRatePct: number;
+  totalTrades: number;
+  isOptimal: boolean;
+}
+
+export interface GridSearchResult {
+  symbol: MarketSymbol;
+  strategy: StrategyId;
+  mode: GridSearchMode;
+  rowAxisLabel: string;
+  colAxisLabel: string;
+  rowValues: number[];
+  colValues: number[];
+  cells: GridSearchCell[][]; // 6x6 matrix [row][col]
+  optimalCell: GridSearchCell;
+  minSharpe: number;
+  maxSharpe: number;
+  minDrawdownPct: number;
+  maxDrawdownPct: number;
+  candlesCount: number;
+  executionTimeMs: number;
+}
+
+export interface CorrelationMatrixResult {
+  symbols: MarketSymbol[];
+  windowBars: number;
+  matrix: Record<MarketSymbol, Record<MarketSymbol, number>>;
+  avgOffDiagonalCorr: number;
+  diversificationScore: number; // 0..100
+  highestPair: { a: MarketSymbol; b: MarketSymbol; corr: number };
+  lowestPair: { a: MarketSymbol; b: MarketSymbol; corr: number };
+}
+
+export interface OrderFlowMetrics {
+  symbol: MarketSymbol;
+  midPrice: number;
+  microPrice: number;
+  spreadAbs: number;
+  spreadBps: number;
+  l1OfiPct: number; // -100..+100 top-of-book order-flow imbalance
+  depthOfiPct: number; // -100..+100 weighted multi-level OFI %
+  bidDepthUsd: number;
+  askDepthUsd: number;
+  bidSharePct: number; // 0..100
+  askSharePct: number; // 0..100
+  regimeBias: 'bid-dominant' | 'balanced' | 'ask-dominant';
+}

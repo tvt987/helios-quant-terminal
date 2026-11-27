@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { MARKETS_BY_SYMBOL } from '../data/markets';
+import { computeOrderFlowImbalance } from '../engines/correlationEngine';
 import type { OrderBook } from '../types/quant';
 
 interface DepthChartSvgProps {
@@ -22,6 +23,8 @@ export const DepthChartSvg: React.FC<DepthChartSvgProps> = ({
   } | null>(null);
 
   const cfg = MARKETS_BY_SYMBOL[book.symbol];
+  const ofi = useMemo(() => computeOrderFlowImbalance(book, 15), [book]);
+
   const W = 360;
   const H = compact ? 132 : 250;
   const padL = 6;
@@ -88,10 +91,51 @@ export const DepthChartSvg: React.FC<DepthChartSvgProps> = ({
 
   if (!geometry) return null;
 
-  const bidRatioPct = Math.round(((book.imbalance + 1) / 2) * 100);
+  const bidRatioPct = Math.round(ofi.bidSharePct);
+  const ofiColor =
+    ofi.depthOfiPct >= 5
+      ? 'var(--bid-color)'
+      : ofi.depthOfiPct <= -5
+        ? 'var(--ask-color)'
+        : 'var(--accent-amber)';
 
   return (
     <div className="w-full flex flex-col gap-1.5 min-w-0">
+      {/* Live Mid-Price Spread & Order-Flow Imbalance (OFI %) Readout Strip */}
+      <div
+        className="px-2 pt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono-num"
+        data-testid="ofi-readout"
+      >
+        <div className="flex items-center gap-1.5">
+          <span style={{ color: 'var(--text-muted)' }}>MID</span>
+          <strong style={{ color: 'var(--text-primary)' }}>
+            {ofi.midPrice.toFixed(cfg.priceDecimals)}
+          </strong>
+          <span
+            className="px-1 py-0.5 rounded text-[9px] font-semibold"
+            style={{
+              backgroundColor: 'var(--accent-amber-soft)',
+              color: 'var(--accent-amber)',
+            }}
+          >
+            {ofi.spreadBps.toFixed(2)} bps
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <span style={{ color: 'var(--text-muted)' }}>OFI</span>
+          <strong style={{ color: ofiColor }}>
+            {ofi.depthOfiPct >= 0 ? '+' : ''}
+            {ofi.depthOfiPct.toFixed(1)}%
+          </strong>
+          {!compact && (
+            <span style={{ color: 'var(--text-muted)' }}>
+              | μP {ofi.microPrice.toFixed(cfg.priceDecimals)}
+            </span>
+          )}
+        </div>
+      </div>
+
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="w-full h-auto block select-none"
@@ -99,11 +143,11 @@ export const DepthChartSvg: React.FC<DepthChartSvgProps> = ({
         onMouseLeave={() => setHovered(null)}
       >
         <defs>
-          <linearGradient id="heliosBidFill" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={`heliosBidFill-${book.symbol.replace('/', '-')}`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="var(--bid-color)" stopOpacity="0.42" />
             <stop offset="100%" stopColor="var(--bid-color)" stopOpacity="0.04" />
           </linearGradient>
-          <linearGradient id="heliosAskFill" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={`heliosAskFill-${book.symbol.replace('/', '-')}`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="var(--ask-color)" stopOpacity="0.42" />
             <stop offset="100%" stopColor="var(--ask-color)" stopOpacity="0.04" />
           </linearGradient>
@@ -126,10 +170,10 @@ export const DepthChartSvg: React.FC<DepthChartSvgProps> = ({
         })}
 
         {/* Bid & Ask Mountain Areas */}
-        <path d={geometry.bidArea} fill="url(#heliosBidFill)" />
+        <path d={geometry.bidArea} fill={`url(#heliosBidFill-${book.symbol.replace('/', '-')})`} />
         <path d={geometry.bidLine} fill="none" stroke="var(--bid-color)" strokeWidth="1.8" />
 
-        <path d={geometry.askArea} fill="url(#heliosAskFill)" />
+        <path d={geometry.askArea} fill={`url(#heliosAskFill-${book.symbol.replace('/', '-')})`} />
         <path d={geometry.askLine} fill="none" stroke="var(--ask-color)" strokeWidth="1.8" />
 
         {/* Mid-price vertical line */}

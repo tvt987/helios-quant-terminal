@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { MARKET_LIST } from '../data/markets';
 import { DEFAULT_BACKTEST_CONFIG, runBacktest } from '../engines/backtester';
 import type { Translations } from '../i18n/translations';
 import type {
   BacktestConfig,
+  GridSearchCell,
+  GridSearchMode,
   Locale,
   MarketSymbol,
   StrategyId,
@@ -14,6 +16,8 @@ import {
   triggerTextDownload,
 } from '../utils/exportAndPayment';
 import { CpuBacktestIcon, DownloadIcon, PrinterIcon, RefreshIcon } from './Icons';
+
+const GridSearchHeatmapPanel = React.lazy(() => import('./GridSearchHeatmapPanel'));
 
 interface AlgoBacktestLabProps {
   activeSymbol: MarketSymbol;
@@ -38,6 +42,27 @@ export const AlgoBacktestLab: React.FC<AlgoBacktestLabProps> = ({
     symbol: activeSymbol,
   });
   const [runCounter, setRunCounter] = useState(0);
+  const [appliedGridNotice, setAppliedGridNotice] = useState<string | null>(null);
+
+  const handleApplyGridCell = (cell: GridSearchCell, mode: GridSearchMode) => {
+    setConfig((prev) => ({
+      ...prev,
+      strategy:
+        mode === 'bb-sweep'
+          ? 'bb-reversion'
+          : prev.strategy === 'bb-reversion'
+            ? 'ema-crossover'
+            : prev.strategy,
+      fastPeriod: cell.fastPeriod,
+      slowPeriod: cell.slowPeriod,
+      bbStdDev: cell.bbStdDev,
+    }));
+    setAppliedGridNotice(
+      mode === 'bb-sweep'
+        ? `Applied Grid Cell: BB ${cell.bbStdDev.toFixed(1)}σ × ${cell.slowPeriod}B (Sharpe ${cell.sharpeRatio.toFixed(2)})`
+        : `Applied Grid Cell: Fast ${cell.fastPeriod} × Slow ${cell.slowPeriod} (Sharpe ${cell.sharpeRatio.toFixed(2)})`,
+    );
+  };
 
   const result = useMemo(() => {
     void runCounter;
@@ -221,6 +246,7 @@ export const AlgoBacktestLab: React.FC<AlgoBacktestLabProps> = ({
           </span>
           <input
             type="number"
+            data-testid="bt-fast-input"
             min={3}
             max={40}
             value={config.fastPeriod}
@@ -236,10 +262,11 @@ export const AlgoBacktestLab: React.FC<AlgoBacktestLabProps> = ({
           </span>
           <input
             type="number"
+            data-testid="bt-slow-input"
             min={10}
             max={100}
             value={config.slowPeriod}
-            onChange={(e) => setConfig((p) => ({ ...p, slowPeriod: Math.max(p.fastPeriod + 2, Number(e.target.value) || 21) }))}
+            onChange={(e) => setConfig((p) => ({ ...p, slowPeriod: Math.max(p.fastPeriod + 1, Number(e.target.value) || 21) }))}
             className="px-2 py-1.5 rounded border text-xs font-mono-num"
             style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
           />
@@ -336,6 +363,47 @@ export const AlgoBacktestLab: React.FC<AlgoBacktestLabProps> = ({
           RUN
         </button>
       </div>
+
+      {/* Applied Grid-Search Feedback Banner */}
+      {appliedGridNotice && (
+        <div
+          className="px-3 py-1.5 rounded-md border text-[11px] font-mono-num flex items-center justify-between gap-2"
+          data-testid="bt-grid-applied-banner"
+          style={{
+            borderColor: 'var(--accent-cyan)',
+            backgroundColor: 'var(--bg-elevated)',
+            color: 'var(--accent-cyan)',
+          }}
+        >
+          <span>{appliedGridNotice}</span>
+          <button
+            type="button"
+            onClick={() => setAppliedGridNotice(null)}
+            className="text-[10px] underline cursor-pointer"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {t.close}
+          </button>
+        </div>
+      )}
+
+      {/* Lazy-Loaded 2D Strategy Parameter Grid-Search Sharpe Heatmap (6x6) */}
+      <Suspense
+        fallback={
+          <div
+            className="panel-card rounded-lg p-6 text-center text-xs font-mono-num"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            Loading 6×6 Strategy Grid-Search Heatmap Engine...
+          </div>
+        }
+      >
+        <GridSearchHeatmapPanel
+          config={config}
+          t={t}
+          onApplyCell={handleApplyGridCell}
+        />
+      </Suspense>
 
       {/* Institutional Tear-Sheet KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 font-mono-num">
@@ -742,3 +810,5 @@ const ReturnHistogramSvg: React.FC<{
     </svg>
   );
 };
+
+export default AlgoBacktestLab;

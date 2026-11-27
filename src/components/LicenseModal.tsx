@@ -239,3 +239,5 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
     </div>
   );
 };
+
+export default LicenseModal;

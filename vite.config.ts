@@ -9,8 +9,25 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom'],
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/scheduler/')
+          ) {
+            return 'vendor-react';
+          }
+          if (
+            id.includes('/src/engines/matchingEngine') ||
+            id.includes('/src/engines/indicators') ||
+            id.includes('/src/data/markets')
+          ) {
+            return 'quant-core';
+          }
+          if (id.includes('/src/i18n/translations')) {
+            return 'i18n-locale';
+          }
+          return undefined;
         },
       },
     },
