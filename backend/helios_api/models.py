@@ -17,6 +17,19 @@ OrderSide = Literal["buy", "sell"]
 OrderType = Literal["limit", "market"]
 StrategyId = Literal["ema-crossover", "bb-reversion", "vwap-scalper", "grid-mm"]
 GridSearchMode = Literal["ema-sweep", "bb-sweep"]
+OptionStrategyId = Literal[
+    "long-call",
+    "bull-call-spread",
+    "iron-condor",
+    "delta-neutral-straddle",
+]
+SorUrgency = Literal["passive", "balanced", "aggressive"]
+SorVenueId = Literal[
+    "binance-inst",
+    "coinbase-prime",
+    "cme-globex",
+    "vn30f1m-hose-dark",
+]
 
 
 class HealthResponse(BaseModel):
@@ -222,4 +235,166 @@ class GridSearchResponse(BaseModel):
     min_sharpe: float
     max_sharpe: float
     candles_count: int
+    execution_time_ms: float
+
+
+# ---------------------------------------------------------------------------
+# v3.0 Black-Scholes Options Pricing, IV Smile & Greeks Surface Models
+# ---------------------------------------------------------------------------
+
+
+class OptionsGreeksRequest(BaseModel):
+    spot: float = Field(..., gt=0, description="Current underlying spot price")
+    strike: float | None = Field(
+        default=None,
+        gt=0,
+        description="Option strike price (defaults to ATM spot when omitted)",
+    )
+    dte_days: int = Field(default=30, ge=1, le=365, description="Days to expiration")
+    volatility: float = Field(
+        default=0.45,
+        ge=0.05,
+        le=2.5,
+        description="Annualized implied volatility as decimal (e.g. 0.45 for 45%)",
+    )
+    risk_free_rate: float = Field(
+        default=0.045,
+        ge=-0.05,
+        le=0.25,
+        description="Annualized continuous risk-free interest rate",
+    )
+    strategy: OptionStrategyId = "long-call"
+    contracts: float = Field(default=1.0, gt=0, le=1000.0)
+    grid_points: int = Field(default=41, ge=11, le=121)
+
+
+class SingleOptionGreeksItem(BaseModel):
+    call_price: float
+    put_price: float
+    call_delta: float
+    put_delta: float
+    gamma: float
+    vega: float
+    call_theta: float
+    put_theta: float
+    call_rho: float
+    put_rho: float
+    d1: float
+    d2: float
+    put_call_parity_residual: float
+
+
+class OptionLegItem(BaseModel):
+    id: str
+    label: str
+    option_type: Literal["call", "put"]
+    side: Literal["long", "short"]
+    strike: float
+    qty: float
+    implied_vol: float
+    entry_price: float
+    delta: float
+    gamma: float
+    vega: float
+    theta: float
+    rho: float
+
+
+class PayoffPointItem(BaseModel):
+    spot: float
+    expiration_pnl: float
+    t0_pnl: float
+    mid_life_pnl: float
+
+
+class OptionsGreeksResponse(BaseModel):
+    spot: float
+    strike: float
+    dte_days: int
+    volatility: float
+    risk_free_rate: float
+    strategy: OptionStrategyId
+    contracts: float
+    single_option: SingleOptionGreeksItem
+    legs: list[OptionLegItem]
+    net_premium_usd: float
+    net_delta: float
+    net_gamma: float
+    net_vega: float
+    net_theta: float
+    net_rho: float
+    max_profit_usd: float | None
+    max_loss_usd: float | None
+    breakevens: list[float]
+    probability_of_profit_pct: float
+    payoff_curve: list[PayoffPointItem]
+
+
+# ---------------------------------------------------------------------------
+# v3.0 Multi-Venue Smart Order Router (SOR) & Implementation Shortfall Models
+# ---------------------------------------------------------------------------
+
+
+class SmartRouteRequest(BaseModel):
+    symbol: MarketSymbol = "BTC/USDT"
+    side: OrderSide = "buy"
+    order_notional_usd: float = Field(
+        default=2_500_000.0,
+        ge=10_000.0,
+        le=50_000_000.0,
+        description="Institutional parent order notional in USD ($10K to $50M)",
+    )
+    reference_price: float | None = Field(default=None, gt=0)
+    urgency: SorUrgency = "balanced"
+
+
+class VenueAllocationItem(BaseModel):
+    venue_id: SorVenueId
+    venue_name: str
+    venue_type: Literal["lit-cex", "prime-ecn", "regulated-futures", "dark-pool"]
+    allocated_notional_usd: float
+    allocation_pct: float
+    child_qty: float
+    effective_fee_bps: float
+    spread_cost_bps: float
+    market_impact_bps: float
+    total_venue_cost_bps: float
+    venue_exec_price: float
+    latency_ms: int
+
+
+class SingleVenueBenchmarkItem(BaseModel):
+    venue_id: SorVenueId
+    venue_name: str
+    total_cost_bps: float
+    spread_cost_bps: float
+    market_impact_bps: float
+    fee_bps: float
+    total_cost_usd: float
+    exec_price: float
+
+
+class SmartRouteResponse(BaseModel):
+    symbol: MarketSymbol
+    side: OrderSide
+    urgency: SorUrgency
+    order_notional_usd: float
+    total_qty: float
+    reference_price: float
+    sor_vwap_price: float
+    sor_total_cost_bps: float
+    sor_spread_cost_bps: float
+    sor_market_impact_bps: float
+    sor_fee_bps: float
+    sor_total_cost_usd: float
+    single_venue_baseline: SingleVenueBenchmarkItem
+    best_single_venue: SingleVenueBenchmarkItem
+    all_single_venue_benchmarks: list[SingleVenueBenchmarkItem]
+    slippage_saved_bps: float
+    dollar_saved_usd: float
+    vs_best_single_saved_bps: float
+    vs_best_single_saved_usd: float
+    vwap_improvement_abs: float
+    vwap_improvement_bps: float
+    allocations: list[VenueAllocationItem]
     execution_time_ms: float

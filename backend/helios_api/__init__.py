@@ -1,3 +1,3 @@
-"""Helios Quant Terminal v2.0 — Institutional FastAPI Quantitative Engine Package."""
+"""Helios Quant Terminal v3.0 — Institutional FastAPI Quantitative Engine Package."""
 
-__version__ = "2.0.0"
+__version__ = "3.0.0"

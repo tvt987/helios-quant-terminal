@@ -5,6 +5,8 @@ export interface Translations {
   brandSubtitle: string;
   navDesk: string;
   navBacktest: string;
+  navOptions: string;
+  navRouter: string;
   navRisk: string;
   licenseBtn: string;
   engineLive: string;
@@ -135,6 +137,10 @@ export interface Translations {
   microPriceLabel: string;
   depthFlowTitle: string;
   diversificationLabel: string;
+  optionsTitle: string;
+  optionsSubtitle: string;
+  sorTitle: string;
+  sorSubtitle: string;
 }
 
 export const TRANSLATIONS: Record<Locale, Translations> = {
@@ -142,8 +148,10 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     brandTitle: 'HELIOS QUANT',
     brandSubtitle: 'INSTITUTIONAL L2 TERMINAL',
     navDesk: 'Execution Desk',
-    navBacktest: 'Algo Backtest Lab',
-    navRisk: 'Risk & Correlation',
+    navBacktest: 'Algo Backtest',
+    navOptions: 'Options Greeks',
+    navRouter: 'Smart Router',
+    navRisk: 'Risk & Corr',
     licenseBtn: '28.9M License',
     engineLive: 'LIVE TICK',
     enginePaused: 'PAUSED',
@@ -295,12 +303,18 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     microPriceLabel: 'Microprice',
     depthFlowTitle: 'Live Cumulative Market Depth & Order-Flow Imbalance (OFI %)',
     diversificationLabel: 'Diversification Score',
+    optionsTitle: 'Black-Scholes Options Pricing, IV Smile & Greeks Surface Lab',
+    optionsSubtitle: 'Exact Abramowitz-Stegun (7.5e-8) BSM pricing, 5-Greek sensitivity matrix, and multi-leg institutional payoff analytics',
+    sorTitle: 'Multi-Venue Smart Order Router (SOR) & Implementation Shortfall Analyzer',
+    sorSubtitle: 'KKT convex liquidity allocator across Binance Institutional, Coinbase Prime, CME Globex & VN30F1M HOSE Dark Pool',
   },
   vi: {
     brandTitle: 'HELIOS QUANT',
     brandSubtitle: 'TRẠM GIAO DỊCH L2 TỔ CHỨC',
     navDesk: 'Bàn Khớp Lệnh',
-    navBacktest: 'Phòng Backtest Algo',
+    navBacktest: 'Backtest Algo',
+    navOptions: 'Quyền Chọn Greeks',
+    navRouter: 'Định Tuyến SOR',
     navRisk: 'Rủi Ro & Tương Quan',
     licenseBtn: 'Bản Quyền 28.9M',
     engineLive: 'KHỚP THỰC',
@@ -453,5 +467,9 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     microPriceLabel: 'Giá Vi Mô',
     depthFlowTitle: 'Độ Sâu Sổ Lệnh Tích Lũy & Mất Cân Bằng Dòng Lệnh (OFI %)',
     diversificationLabel: 'Điểm Đa Dạng Hóa',
+    optionsTitle: 'Định Giá Quyền Chọn Black-Scholes, IV Smile & Bề Mặt Greeks',
+    optionsSubtitle: 'Mô hình BSM chuẩn xác Abramowitz-Stegun (7.5e-8), ma trận 5 hệ số Greeks và đồ thị Payoff đa chân tổ chức',
+    sorTitle: 'Bộ Định Tuyến Lệnh Thông Minh Đa Sàn (SOR) & Phân Tích Trượt Giá',
+    sorSubtitle: 'Tối ưu lồi KKT phân bổ lệnh qua Binance Institutional, Coinbase Prime, CME Globex & VN30F1M HOSE Dark Pool',
   },
 };

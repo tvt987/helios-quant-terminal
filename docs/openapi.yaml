@@ -1,12 +1,14 @@
 openapi: 3.1.0
 info:
-  title: HELIOS QUANT TERMINAL — Institutional Quantitative Engine API
-  version: 2.0.0
-  summary: Deterministic FIFO L2 Matching Engine, 500-Bar Strategy Backtester & 2D Grid-Search Optimizer
+  title: HELIOS QUANT TERMINAL v3.0 — Institutional Quantitative Engine API
+  version: 3.0.0
+  summary: Deterministic FIFO L2 Matching Engine, Black-Scholes Options Greeks Surface, Multi-Venue SOR & 500-Bar Backtester
   description: |
-    Production FastAPI 3.12 quantitative engine powering **Helios Quant Terminal v2.0**.
-    Exposes deterministic FIFO price-time order book matching, multi-level market sweep VWAP & slippage telemetry,
-    500-bar algorithmic strategy backtesting with Parametric/Historical VaR (95%/99%), and 6x6 Sharpe Ratio Grid-Search optimization.
+    Production FastAPI 3.12 quantitative engine powering **Helios Quant Terminal v3.0**.
+    Exposes deterministic FIFO price-time order book matching, Black-Scholes-Merton European option pricing
+    with Abramowitz-Stegun CDF (`7.5e-8`) and multi-leg strategy Greeks/payoff analytics, KKT convex Multi-Venue
+    Smart Order Router (SOR) implementation shortfall minimization, 500-bar algorithmic strategy backtesting with
+    Parametric/Historical VaR (95%/99%), and 6x6 Sharpe Ratio Grid-Search optimization.
   contact:
     name: Truong Van Tinh (TVT Studio)
     email: tinhkun102@gmail.com
@@ -25,6 +27,10 @@ tags:
     description: Deterministic FIFO price-time priority Limit Order Book execution
   - name: Backtester
     description: Vectorized 500-bar strategy simulation, VaR analytics, and 2D Sharpe Grid-Search
+  - name: Options
+    description: Black-Scholes-Merton fair pricing, 5-Greek sensitivity, and multi-leg payoff modeling
+  - name: Execution
+    description: Multi-Venue Smart Order Router (SOR) & Implementation Shortfall optimization
 
 paths:
   /health:
@@ -167,6 +173,67 @@ paths:
         '422':
           description: Validation error
 
+  /api/v1/options/greeks:
+    post:
+      tags: [Options]
+      summary: Compute exact Black-Scholes Call/Put prices, 5 Greeks & multi-leg strategy payoff curve
+      operationId: computeOptionsGreeks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OptionsGreeksRequest'
+            examples:
+              ironCondorBtc:
+                summary: 4-Leg BTC Iron Condor (30 DTE, 48% IV)
+                value:
+                  spot: 94850.0
+                  dte_days: 30
+                  volatility: 0.48
+                  risk_free_rate: 0.045
+                  strategy: iron-condor
+                  contracts: 1.0
+                  grid_points: 41
+      responses:
+        '200':
+          description: Single-option Greeks (with Put-Call Parity residual) plus multi-leg net Greeks, breakevens, max profit/loss, PoP %, and Expiration vs T+0 payoff grid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OptionsGreeksResponse'
+        '422':
+          description: Validation error (non-positive spot/strike, invalid DTE/volatility, or unsupported strategy)
+
+  /api/v1/execution/smart-route:
+    post:
+      tags: [Execution]
+      summary: Optimize multi-venue child-order slices across 4 venues minimizing Implementation Shortfall bps
+      operationId: computeSmartRoute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmartRouteRequest'
+            examples:
+              institutionalBuy5M:
+                summary: $5M Institutional BTC Buy Order (Balanced Urgency)
+                value:
+                  symbol: BTC/USDT
+                  side: buy
+                  order_notional_usd: 5000000
+                  urgency: balanced
+      responses:
+        '200':
+          description: Optimal KKT multi-venue child slices, blended VWAP, bps & USD savings vs single-venue sweep, and full venue benchmarks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmartRouteResponse'
+        '422':
+          description: Validation error (out-of-range notional or unsupported market/urgency)
+
 components:
   schemas:
     MarketSymbol:
@@ -199,13 +266,13 @@ components:
           example: helios-quant-api
         version:
           type: string
-          example: 2.0.0
+          example: 3.0.0
         markets_loaded:
           type: integer
           example: 6
         engine:
           type: string
-          example: deterministic-fifo-v2
+          example: deterministic-fifo-v3
 
     MarketSummary:
       type: object
@@ -726,5 +793,392 @@ components:
           type: number
         candles_count:
           type: integer
+        execution_time_ms:
+          type: number
+
+    OptionStrategyId:
+      type: string
+      enum:
+        - long-call
+        - bull-call-spread
+        - iron-condor
+        - delta-neutral-straddle
+
+    SorUrgency:
+      type: string
+      enum:
+        - passive
+        - balanced
+        - aggressive
+
+    SorVenueId:
+      type: string
+      enum:
+        - binance-inst
+        - coinbase-prime
+        - cme-globex
+        - vn30f1m-hose-dark
+
+    OptionsGreeksRequest:
+      type: object
+      required: [spot]
+      properties:
+        spot:
+          type: number
+          exclusiveMinimum: 0
+        strike:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+        dte_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+          default: 30
+        volatility:
+          type: number
+          minimum: 0.05
+          maximum: 2.5
+          default: 0.45
+        risk_free_rate:
+          type: number
+          minimum: -0.05
+          maximum: 0.25
+          default: 0.045
+        strategy:
+          $ref: '#/components/schemas/OptionStrategyId'
+          default: long-call
+        contracts:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000
+          default: 1.0
+        grid_points:
+          type: integer
+          minimum: 11
+          maximum: 121
+          default: 41
+
+    SingleOptionGreeksItem:
+      type: object
+      required:
+        - call_price
+        - put_price
+        - call_delta
+        - put_delta
+        - gamma
+        - vega
+        - call_theta
+        - put_theta
+        - call_rho
+        - put_rho
+        - d1
+        - d2
+        - put_call_parity_residual
+      properties:
+        call_price:
+          type: number
+        put_price:
+          type: number
+        call_delta:
+          type: number
+        put_delta:
+          type: number
+        gamma:
+          type: number
+        vega:
+          type: number
+        call_theta:
+          type: number
+        put_theta:
+          type: number
+        call_rho:
+          type: number
+        put_rho:
+          type: number
+        d1:
+          type: number
+        d2:
+          type: number
+        put_call_parity_residual:
+          type: number
+
+    OptionLegItem:
+      type: object
+      required: [id, label, option_type, side, strike, qty, implied_vol, entry_price, delta, gamma, vega, theta, rho]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        option_type:
+          type: string
+          enum: [call, put]
+        side:
+          type: string
+          enum: [long, short]
+        strike:
+          type: number
+        qty:
+          type: number
+        implied_vol:
+          type: number
+        entry_price:
+          type: number
+        delta:
+          type: number
+        gamma:
+          type: number
+        vega:
+          type: number
+        theta:
+          type: number
+        rho:
+          type: number
+
+    PayoffPointItem:
+      type: object
+      required: [spot, expiration_pnl, t0_pnl, mid_life_pnl]
+      properties:
+        spot:
+          type: number
+        expiration_pnl:
+          type: number
+        t0_pnl:
+          type: number
+        mid_life_pnl:
+          type: number
+
+    OptionsGreeksResponse:
+      type: object
+      required:
+        - spot
+        - strike
+        - dte_days
+        - volatility
+        - risk_free_rate
+        - strategy
+        - contracts
+        - single_option
+        - legs
+        - net_premium_usd
+        - net_delta
+        - net_gamma
+        - net_vega
+        - net_theta
+        - net_rho
+        - max_profit_usd
+        - max_loss_usd
+        - breakevens
+        - probability_of_profit_pct
+        - payoff_curve
+      properties:
+        spot:
+          type: number
+        strike:
+          type: number
+        dte_days:
+          type: integer
+        volatility:
+          type: number
+        risk_free_rate:
+          type: number
+        strategy:
+          $ref: '#/components/schemas/OptionStrategyId'
+        contracts:
+          type: number
+        single_option:
+          $ref: '#/components/schemas/SingleOptionGreeksItem'
+        legs:
+          type: array
+          items:
+            $ref: '#/components/schemas/OptionLegItem'
+        net_premium_usd:
+          type: number
+        net_delta:
+          type: number
+        net_gamma:
+          type: number
+        net_vega:
+          type: number
+        net_theta:
+          type: number
+        net_rho:
+          type: number
+        max_profit_usd:
+          type: [number, 'null']
+        max_loss_usd:
+          type: [number, 'null']
+        breakevens:
+          type: array
+          items:
+            type: number
+        probability_of_profit_pct:
+          type: number
+        payoff_curve:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayoffPointItem'
+
+    SmartRouteRequest:
+      type: object
+      properties:
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+          default: BTC/USDT
+        side:
+          type: string
+          enum: [buy, sell]
+          default: buy
+        order_notional_usd:
+          type: number
+          minimum: 10000
+          maximum: 50000000
+          default: 2500000
+        reference_price:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+        urgency:
+          $ref: '#/components/schemas/SorUrgency'
+          default: balanced
+
+    VenueAllocationItem:
+      type: object
+      required:
+        - venue_id
+        - venue_name
+        - venue_type
+        - allocated_notional_usd
+        - allocation_pct
+        - child_qty
+        - effective_fee_bps
+        - spread_cost_bps
+        - market_impact_bps
+        - total_venue_cost_bps
+        - venue_exec_price
+        - latency_ms
+      properties:
+        venue_id:
+          $ref: '#/components/schemas/SorVenueId'
+        venue_name:
+          type: string
+        venue_type:
+          type: string
+          enum: [lit-cex, prime-ecn, regulated-futures, dark-pool]
+        allocated_notional_usd:
+          type: number
+        allocation_pct:
+          type: number
+        child_qty:
+          type: number
+        effective_fee_bps:
+          type: number
+        spread_cost_bps:
+          type: number
+        market_impact_bps:
+          type: number
+        total_venue_cost_bps:
+          type: number
+        venue_exec_price:
+          type: number
+        latency_ms:
+          type: integer
+
+    SingleVenueBenchmarkItem:
+      type: object
+      required: [venue_id, venue_name, total_cost_bps, spread_cost_bps, market_impact_bps, fee_bps, total_cost_usd, exec_price]
+      properties:
+        venue_id:
+          $ref: '#/components/schemas/SorVenueId'
+        venue_name:
+          type: string
+        total_cost_bps:
+          type: number
+        spread_cost_bps:
+          type: number
+        market_impact_bps:
+          type: number
+        fee_bps:
+          type: number
+        total_cost_usd:
+          type: number
+        exec_price:
+          type: number
+
+    SmartRouteResponse:
+      type: object
+      required:
+        - symbol
+        - side
+        - urgency
+        - order_notional_usd
+        - total_qty
+        - reference_price
+        - sor_vwap_price
+        - sor_total_cost_bps
+        - sor_spread_cost_bps
+        - sor_market_impact_bps
+        - sor_fee_bps
+        - sor_total_cost_usd
+        - single_venue_baseline
+        - best_single_venue
+        - all_single_venue_benchmarks
+        - slippage_saved_bps
+        - dollar_saved_usd
+        - vs_best_single_saved_bps
+        - vs_best_single_saved_usd
+        - vwap_improvement_abs
+        - vwap_improvement_bps
+        - allocations
+        - execution_time_ms
+      properties:
+        symbol:
+          $ref: '#/components/schemas/MarketSymbol'
+        side:
+          type: string
+          enum: [buy, sell]
+        urgency:
+          $ref: '#/components/schemas/SorUrgency'
+        order_notional_usd:
+          type: number
+        total_qty:
+          type: number
+        reference_price:
+          type: number
+        sor_vwap_price:
+          type: number
+        sor_total_cost_bps:
+          type: number
+        sor_spread_cost_bps:
+          type: number
+        sor_market_impact_bps:
+          type: number
+        sor_fee_bps:
+          type: number
+        sor_total_cost_usd:
+          type: number
+        single_venue_baseline:
+          $ref: '#/components/schemas/SingleVenueBenchmarkItem'
+        best_single_venue:
+          $ref: '#/components/schemas/SingleVenueBenchmarkItem'
+        all_single_venue_benchmarks:
+          type: array
+          items:
+            $ref: '#/components/schemas/SingleVenueBenchmarkItem'
+        slippage_saved_bps:
+          type: number
+        dollar_saved_usd:
+          type: number
+        vs_best_single_saved_bps:
+          type: number
+        vs_best_single_saved_usd:
+          type: number
+        vwap_improvement_abs:
+          type: number
+        vwap_improvement_bps:
+          type: number
+        allocations:
+          type: array
+          items:
+            $ref: '#/components/schemas/VenueAllocationItem'
         execution_time_ms:
           type: number

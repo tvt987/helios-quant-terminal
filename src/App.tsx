@@ -37,9 +37,11 @@ import {
   HeliosLogoIcon,
   KeyLicenseIcon,
   MoonIcon,
+  OptionsSurfaceIcon,
   PauseIcon,
   PlayIcon,
   ShieldRiskIcon,
+  SmartRouterIcon,
   SunIcon,
 } from './components/Icons';
 import { OrderBookPanel } from './components/OrderBookPanel';
@@ -49,6 +51,8 @@ import { QuantChartCanvas } from './components/QuantChartCanvas';
 import { ShockLabBar } from './components/ShockLabBar';
 
 const AlgoBacktestLab = React.lazy(() => import('./components/AlgoBacktestLab'));
+const OptionsGreeksLab = React.lazy(() => import('./components/OptionsGreeksLab'));
+const SmartOrderRouterPanel = React.lazy(() => import('./components/SmartOrderRouterPanel'));
 const RiskMatrixView = React.lazy(() => import('./components/RiskMatrixView'));
 const LicenseModal = React.lazy(() => import('./components/LicenseModal'));
 
@@ -145,14 +149,16 @@ export const App: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [isLive, speed]);
 
-  // Command Keyboard Shortcuts (Alt+1/2/3 view switching, Space pause when not typing)
+  // Command Keyboard Shortcuts (Alt+1/2/3/4/5 view switching)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (e.altKey && e.key === '1') setActiveView('desk');
       else if (e.altKey && e.key === '2') setActiveView('backtest');
-      else if (e.altKey && e.key === '3') setActiveView('risk');
+      else if (e.altKey && e.key === '3') setActiveView('options');
+      else if (e.altKey && e.key === '4') setActiveView('router');
+      else if (e.altKey && e.key === '5') setActiveView('risk');
       else if (e.key === 'Escape' && licenseOpen) setLicenseOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -283,7 +289,7 @@ export const App: React.FC = () => {
                   className="text-[9px] font-mono-num px-1.5 py-0.5 rounded font-bold"
                   style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
                 >
-                  v2.0 PRO
+                  v3.0 PRO
                 </span>
               </div>
               <div className="text-[9px] tracking-[0.16em] uppercase" style={{ color: 'var(--text-muted)' }}>
@@ -292,11 +298,13 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          <nav className="flex items-center gap-1" aria-label="Primary Terminal Views">
+          <nav className="flex flex-wrap items-center gap-1" aria-label="Primary Terminal Views">
             {(
               [
                 { id: 'desk', label: t.navDesk, icon: CandlestickIcon },
                 { id: 'backtest', label: t.navBacktest, icon: CpuBacktestIcon },
+                { id: 'options', label: t.navOptions, icon: OptionsSurfaceIcon },
+                { id: 'router', label: t.navRouter, icon: SmartRouterIcon },
                 { id: 'risk', label: t.navRisk, icon: ShieldRiskIcon },
               ] as const
             ).map((nav) => {
@@ -615,6 +623,45 @@ export const App: React.FC = () => {
           </Suspense>
         )}
 
+        {activeView === 'options' && (
+          <Suspense
+            fallback={
+              <div
+                className="panel-card rounded-lg p-8 text-center text-xs font-mono-num"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Loading Black-Scholes Options Pricing, IV Smile &amp; Greeks Surface Lab...
+              </div>
+            }
+          >
+            <OptionsGreeksLab
+              activeSymbol={activeSymbol}
+              markets={markets}
+              locale={locale}
+              t={t}
+            />
+          </Suspense>
+        )}
+
+        {activeView === 'router' && (
+          <Suspense
+            fallback={
+              <div
+                className="panel-card rounded-lg p-8 text-center text-xs font-mono-num"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Loading Multi-Venue Smart Order Router &amp; Implementation Shortfall Engine...
+              </div>
+            }
+          >
+            <SmartOrderRouterPanel
+              activeSymbol={activeSymbol}
+              markets={markets}
+              t={t}
+            />
+          </Suspense>
+        )}
+
         {activeView === 'risk' && (
           <Suspense
             fallback={
@@ -648,10 +695,10 @@ export const App: React.FC = () => {
         }}
       >
         <span>
-          HELIOS QUANT TERMINAL v2.0 • Deterministic Price-Time L2 Engine, 2D Grid-Search &amp; FastAPI Quant Stack • TVT Studio
+          HELIOS QUANT TERMINAL v3.0 • L2 FIFO Engine, Black-Scholes Greeks Surface, Multi-Venue SOR &amp; FastAPI Quant Stack • TVT Studio
         </span>
         <span>
-          Simulated Institutional Paper Desk • Zero Custody • Alt+1/2/3 Navigation
+          Simulated Institutional Paper Desk • Zero Custody • Alt+1/2/3/4/5 Navigation
         </span>
       </footer>
 

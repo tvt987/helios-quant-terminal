@@ -155,3 +155,21 @@ export const TargetOptimalIcon: React.FC<IconProps> = ({ className = 'w-3 h-3' }
     <path d="M12 2v3m0 14v3M2 12h3m14 0h3" strokeLinecap="round" />
   </svg>
 );
+
+export const OptionsSurfaceIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+    <path d="M3 18h18" strokeLinecap="round" />
+    <path d="M3 16c4 0 5-10 9-10s5 8 9 8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M3 14h6l6-8h6" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="2.5 2" />
+  </svg>
+);
+
+export const SmartRouterIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+    <circle cx="4.5" cy="12" r="2.2" />
+    <circle cx="19.5" cy="5.5" r="2" />
+    <circle cx="19.5" cy="12" r="2" />
+    <circle cx="19.5" cy="18.5" r="2" />
+    <path d="M6.7 12h4.3l6.5-6.2M11 12h6.5M11 12l6.5 6.2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);

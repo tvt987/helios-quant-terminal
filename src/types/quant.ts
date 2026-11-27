@@ -26,7 +26,7 @@ export type Locale = 'en' | 'vi';
 
 export type ThemeMode = 'dark' | 'light';
 
-export type TerminalView = 'desk' | 'backtest' | 'risk';
+export type TerminalView = 'desk' | 'backtest' | 'options' | 'router' | 'risk';
 
 export type StrategyId =
   | 'ema-crossover'
@@ -410,4 +410,219 @@ export interface OrderFlowMetrics {
   bidSharePct: number; // 0..100
   askSharePct: number; // 0..100
   regimeBias: 'bid-dominant' | 'balanced' | 'ask-dominant';
+}
+
+// ---------------------------------------------------------------------------
+// v3.0 Black-Scholes Options Pricing, IV Smile & Greeks Surface Types
+// ---------------------------------------------------------------------------
+
+export type OptionType = 'call' | 'put';
+
+export type OptionStrategyId =
+  | 'long-call'
+  | 'bull-call-spread'
+  | 'iron-condor'
+  | 'delta-neutral-straddle';
+
+export interface BlackScholesInput {
+  spot: number;
+  strike: number;
+  dteDays: number;
+  volatility: number; // annualized decimal e.g. 0.45 for 45%
+  riskFreeRate: number; // annualized decimal e.g. 0.045 for 4.5%
+}
+
+export interface OptionGreeks {
+  callPrice: number;
+  putPrice: number;
+  callDelta: number;
+  putDelta: number;
+  gamma: number;
+  vega: number; // per +1% IV move
+  callTheta: number; // per calendar day
+  putTheta: number; // per calendar day
+  callRho: number; // per +1% rate move
+  putRho: number; // per +1% rate move
+  d1: number;
+  d2: number;
+  intrinsicCall: number;
+  intrinsicPut: number;
+  putCallParityResidual: number;
+}
+
+export interface OptionLegSpec {
+  id: string;
+  label: string;
+  optionType: OptionType;
+  side: 'long' | 'short';
+  strike: number;
+  qty: number;
+  impliedVol: number;
+  entryPrice: number;
+  delta: number;
+  gamma: number;
+  vega: number;
+  theta: number;
+  rho: number;
+}
+
+export interface PayoffCurvePoint {
+  spot: number;
+  expirationPnl: number;
+  t0Pnl: number;
+  midLifePnl: number;
+}
+
+export interface StrategyAnalysisInput {
+  strategy: OptionStrategyId;
+  spot: number;
+  dteDays: number;
+  volatility: number;
+  riskFreeRate: number;
+  contracts?: number;
+  strikeOffsetPct?: number;
+  gridPoints?: number;
+}
+
+export interface StrategyAnalysisResult {
+  strategy: OptionStrategyId;
+  spot: number;
+  dteDays: number;
+  baseVolatility: number;
+  riskFreeRate: number;
+  contracts: number;
+  legs: OptionLegSpec[];
+  netPremiumUsd: number; // positive = debit, negative = credit
+  netDelta: number;
+  netGamma: number;
+  netVega: number;
+  netTheta: number;
+  netRho: number;
+  maxProfitUsd: number | null; // null = Unlimited
+  maxLossUsd: number | null; // null = Unlimited
+  breakevens: number[];
+  probabilityOfProfitPct: number;
+  payoffCurve: PayoffCurvePoint[];
+}
+
+export interface IvSmilePoint {
+  moneynessPct: number;
+  strike: number;
+  impliedVolPct: number;
+  callPrice: number;
+  putPrice: number;
+  callDelta: number;
+  putDelta: number;
+  gamma: number;
+  vega: number;
+  callTheta: number;
+}
+
+export type GreeksSurfaceMetric = 'iv' | 'delta' | 'gamma' | 'vega' | 'theta';
+
+export interface GreeksSurfaceCell {
+  dteDays: number;
+  moneynessPct: number;
+  strike: number;
+  impliedVolPct: number;
+  delta: number;
+  gamma: number;
+  vega: number;
+  theta: number;
+  callPrice: number;
+}
+
+export interface GreeksSurfaceRow {
+  dteDays: number;
+  cells: GreeksSurfaceCell[];
+}
+
+// ---------------------------------------------------------------------------
+// v3.0 Multi-Venue Smart Order Router (SOR) & Implementation Shortfall Types
+// ---------------------------------------------------------------------------
+
+export type SorVenueId =
+  | 'binance-inst'
+  | 'coinbase-prime'
+  | 'cme-globex'
+  | 'vn30f1m-hose-dark';
+
+export type SorUrgency = 'passive' | 'balanced' | 'aggressive';
+
+export interface SorVenueProfile {
+  id: SorVenueId;
+  name: string;
+  shortName: string;
+  venueType: 'lit-cex' | 'prime-ecn' | 'regulated-futures' | 'dark-pool';
+  availableDepthUsd: number;
+  maxCapacityUsd: number;
+  baseSpreadBps: number;
+  makerFeeBps: number;
+  takerFeeBps: number;
+  impactCoeffBps: number;
+  latencyMs: number;
+  fillRatePct: number;
+  accentColor: string;
+}
+
+export interface SorRequest {
+  symbol: MarketSymbol;
+  side: OrderSide;
+  orderNotionalUsd: number;
+  referencePrice: number;
+  urgency: SorUrgency;
+}
+
+export interface SorVenueAllocation {
+  venueId: SorVenueId;
+  venueName: string;
+  shortName: string;
+  venueType: SorVenueProfile['venueType'];
+  allocatedNotionalUsd: number;
+  allocationPct: number;
+  childQty: number;
+  effectiveFeeBps: number;
+  spreadCostBps: number;
+  marketImpactBps: number;
+  totalVenueCostBps: number;
+  venueExecPrice: number;
+  latencyMs: number;
+  accentColor: string;
+}
+
+export interface SorBenchmarkVenue {
+  venueId: SorVenueId;
+  venueName: string;
+  totalCostBps: number;
+  spreadCostBps: number;
+  marketImpactBps: number;
+  feeBps: number;
+  totalCostUsd: number;
+  execPrice: number;
+}
+
+export interface SorResult {
+  symbol: MarketSymbol;
+  side: OrderSide;
+  urgency: SorUrgency;
+  orderNotionalUsd: number;
+  totalQty: number;
+  referencePrice: number;
+  sorVwapPrice: number;
+  sorTotalCostBps: number;
+  sorSpreadCostBps: number;
+  sorMarketImpactBps: number;
+  sorFeeBps: number;
+  sorTotalCostUsd: number;
+  singleVenueBaseline: SorBenchmarkVenue;
+  bestSingleVenue: SorBenchmarkVenue;
+  allSingleVenueBenchmarks: SorBenchmarkVenue[];
+  slippageSavedBps: number;
+  dollarSavedUsd: number;
+  vsBestSingleSavedBps: number;
+  vsBestSingleSavedUsd: number;
+  vwapImprovementAbs: number;
+  vwapImprovementBps: number;
+  allocations: SorVenueAllocation[];
+  executionTimeMs: number;
 }

@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from helios_api.main import app, engine_state
+from helios_api.options_sor_engine import calculate_black_scholes, normal_cdf
 from helios_api.quant_engine import FIFOOrderBook, compute_risk_and_var
 
 
@@ -29,7 +30,7 @@ def test_health_endpoint_returns_ok_and_all_six_markets() -> None:
     body = resp.json()
     assert body["status"] == "ok"
     assert body["service"] == "helios-quant-api"
-    assert body["version"] == "2.0.0"
+    assert body["version"] == "3.0.0"
     assert body["markets_loaded"] == 6
 
 
@@ -454,3 +455,258 @@ def test_direct_fifo_orderbook_unit_invariants() -> None:
     assert snap.bid_depth_usd > 0
     assert snap.ask_depth_usd > 0
     assert snap.best_ask > snap.best_bid
+
+
+# ---------------------------------------------------------------------------
+# 6. v3.0 Black-Scholes Options Pricing, Put-Call Parity & Greeks API
+# ---------------------------------------------------------------------------
+
+
+def test_abramowitz_stegun_normal_cdf_precision_and_symmetry() -> None:
+    assert normal_cdf(0.0) == pytest.approx(0.5, abs=1e-10)
+    assert abs(normal_cdf(1.0) - 0.841344746) < 7.5e-8
+    assert abs(normal_cdf(1.9599639845) - 0.975) < 7.5e-7
+    for x in (-2.5, -1.0, -0.35, 0.35, 1.0, 2.5):
+        assert normal_cdf(x) + normal_cdf(-x) == pytest.approx(1.0, abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("spot", "strike", "dte_days", "volatility", "rate"),
+    [
+        (94850.0, 95000.0, 30, 0.50, 0.045),
+        (3420.5, 3100.0, 60, 0.65, 0.05),
+        (1342.5, 1450.0, 14, 0.25, 0.04),
+        (146.8, 146.8, 180, 0.85, 0.045),
+    ],
+)
+def test_options_greeks_endpoint_satisfies_put_call_parity_under_1e4(
+    spot: float,
+    strike: float,
+    dte_days: int,
+    volatility: float,
+    rate: float,
+) -> None:
+    """Exact Put-Call Parity: C - P = S - K * exp(-r * T) to < 1e-4."""
+    resp = client.post(
+        "/api/v1/options/greeks",
+        json={
+            "spot": spot,
+            "strike": strike,
+            "dte_days": dte_days,
+            "volatility": volatility,
+            "risk_free_rate": rate,
+            "strategy": "long-call",
+        },
+    )
+    assert resp.status_code == 200
+    single = resp.json()["single_option"]
+    t_yr = dte_days / 365.0
+    expected_diff = spot - strike * math.exp(-rate * t_yr)
+    actual_diff = single["call_price"] - single["put_price"]
+    assert abs(actual_diff - expected_diff) < 1e-4
+    assert single["put_call_parity_residual"] < 1e-4
+
+
+def test_options_greeks_delta_bounds_gamma_symmetry_and_textbook_benchmark() -> None:
+    resp = client.post(
+        "/api/v1/options/greeks",
+        json={
+            "spot": 100.0,
+            "strike": 100.0,
+            "dte_days": 365,
+            "volatility": 0.20,
+            "risk_free_rate": 0.05,
+            "strategy": "long-call",
+        },
+    )
+    assert resp.status_code == 200
+    s = resp.json()["single_option"]
+    assert s["call_price"] == pytest.approx(10.45058, abs=1e-3)
+    assert s["put_price"] == pytest.approx(5.57353, abs=1e-3)
+    assert 0.0 < s["call_delta"] < 1.0
+    assert -1.0 < s["put_delta"] < 0.0
+    assert s["call_delta"] - s["put_delta"] == pytest.approx(1.0, abs=1e-5)
+    assert s["gamma"] == pytest.approx(0.018762, abs=1e-4)
+    assert s["vega"] > 0
+    assert s["call_theta"] < 0
+
+    # Verify Gamma symmetry between Call and Put via finite-difference second derivative
+    eps = 0.05
+    c_up = calculate_black_scholes(100.0 + eps, 100.0, 365, 0.20, 0.05)
+    c_dn = calculate_black_scholes(100.0 - eps, 100.0, 365, 0.20, 0.05)
+    c_mid = calculate_black_scholes(100.0, 100.0, 365, 0.20, 0.05)
+    gamma_call_fd = (c_up.call_price - 2 * c_mid.call_price + c_dn.call_price) / (eps * eps)
+    gamma_put_fd = (c_up.put_price - 2 * c_mid.put_price + c_dn.put_price) / (eps * eps)
+    assert gamma_call_fd == pytest.approx(gamma_put_fd, rel=1e-3)
+    assert c_mid.gamma == pytest.approx(gamma_call_fd, rel=1e-3)
+
+
+def test_options_greeks_iron_condor_four_leg_credit_and_bounded_risk() -> None:
+    resp = client.post(
+        "/api/v1/options/greeks",
+        json={
+            "spot": 94850.0,
+            "dte_days": 30,
+            "volatility": 0.48,
+            "risk_free_rate": 0.045,
+            "strategy": "iron-condor",
+            "grid_points": 41,
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["legs"]) == 4
+    assert body["net_premium_usd"] < 0  # net credit received
+    assert body["max_profit_usd"] is not None and body["max_profit_usd"] > 0
+    assert body["max_loss_usd"] is not None and body["max_loss_usd"] < 0
+    assert body["net_theta"] > 0
+    assert body["net_gamma"] < 0
+    assert len(body["breakevens"]) == 2
+    assert len(body["payoff_curve"]) == 41
+
+
+def test_options_greeks_bull_call_spread_bounded_payoff_and_breakeven() -> None:
+    resp = client.post(
+        "/api/v1/options/greeks",
+        json={
+            "spot": 3420.5,
+            "dte_days": 45,
+            "volatility": 0.45,
+            "risk_free_rate": 0.045,
+            "strategy": "bull-call-spread",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["legs"]) == 2
+    assert body["net_premium_usd"] > 0
+    assert body["max_profit_usd"] is not None and body["max_profit_usd"] > 0
+    assert body["max_loss_usd"] == pytest.approx(-body["net_premium_usd"], abs=0.5)
+    assert len(body["breakevens"]) == 1
+
+
+def test_options_greeks_delta_neutral_straddle_has_near_zero_delta_and_positive_gamma() -> None:
+    resp = client.post(
+        "/api/v1/options/greeks",
+        json={
+            "spot": 2684.2,
+            "dte_days": 30,
+            "volatility": 0.55,
+            "risk_free_rate": 0.045,
+            "strategy": "delta-neutral-straddle",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["legs"]) == 2
+    assert abs(body["net_delta"]) < 0.01
+    assert body["net_gamma"] > 0
+    assert body["net_vega"] > 0
+    assert body["max_profit_usd"] is None  # Unlimited upside
+    assert len(body["breakevens"]) == 2
+
+
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        {"spot": -100.0, "dte_days": 30, "volatility": 0.45},
+        {"spot": 100.0, "dte_days": 0, "volatility": 0.45},
+        {"spot": 100.0, "dte_days": 30, "volatility": 0.01},
+        {"spot": 100.0, "dte_days": 30, "volatility": 0.45, "strategy": "butterfly-invalid"},
+    ],
+)
+def test_options_greeks_rejects_invalid_inputs_with_422(bad_payload: dict) -> None:
+    resp = client.post("/api/v1/options/greeks", json=bad_payload)
+    assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# 7. v3.0 Multi-Venue Smart Order Router (SOR) & Implementation Shortfall API
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("notional", [250_000.0, 1_000_000.0, 2_500_000.0, 10_000_000.0])
+def test_smart_route_cost_strictly_lte_single_venue_sweep_and_conserves_notional(
+    notional: float,
+) -> None:
+    resp = client.post(
+        "/api/v1/execution/smart-route",
+        json={
+            "symbol": "BTC/USDT",
+            "side": "buy",
+            "order_notional_usd": notional,
+            "urgency": "balanced",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["allocations"]) == 4
+    venue_names = [a["venue_name"] for a in body["allocations"]]
+    assert venue_names == [
+        "Binance Institutional",
+        "Coinbase Prime",
+        "CME Globex",
+        "VN30F1M HOSE Dark Pool",
+    ]
+    alloc_sum = sum(a["allocated_notional_usd"] for a in body["allocations"])
+    pct_sum = sum(a["allocation_pct"] for a in body["allocations"])
+    assert alloc_sum == pytest.approx(notional, abs=1.0)
+    assert pct_sum == pytest.approx(100.0, abs=0.1)
+
+    # KKT global convexity invariant: SOR cost <= baseline sweep AND <= best single venue
+    assert body["sor_total_cost_bps"] <= body["single_venue_baseline"]["total_cost_bps"] + 1e-6
+    assert body["sor_total_cost_bps"] <= body["best_single_venue"]["total_cost_bps"] + 1e-6
+    assert body["slippage_saved_bps"] >= 0.0
+    assert body["dollar_saved_usd"] >= 0.0
+    assert body["sor_vwap_price"] <= body["single_venue_baseline"]["exec_price"] + 1e-6
+
+
+def test_smart_route_sell_side_improves_vwap_upward_and_respects_dark_pool_cap() -> None:
+    resp = client.post(
+        "/api/v1/execution/smart-route",
+        json={
+            "symbol": "VN30F1M",
+            "side": "sell",
+            "order_notional_usd": 8_000_000.0,
+            "urgency": "aggressive",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sor_vwap_price"] < body["reference_price"]
+    assert body["sor_vwap_price"] >= body["single_venue_baseline"]["exec_price"] - 1e-6
+    assert body["slippage_saved_bps"] > 1.0
+    assert body["dollar_saved_usd"] > 500.0
+
+    dark_slice = next(a for a in body["allocations"] if a["venue_id"] == "vn30f1m-hose-dark")
+    assert dark_slice["spread_cost_bps"] == 0.0
+    assert dark_slice["allocated_notional_usd"] <= 3_840_001.0
+
+
+def test_smart_route_urgency_cost_ordering_and_422_validation() -> None:
+    costs: dict[str, float] = {}
+    for urgency in ("passive", "balanced", "aggressive"):
+        r = client.post(
+            "/api/v1/execution/smart-route",
+            json={
+                "symbol": "XAU/USD",
+                "side": "buy",
+                "order_notional_usd": 4_000_000.0,
+                "urgency": urgency,
+            },
+        )
+        assert r.status_code == 200
+        costs[urgency] = r.json()["sor_total_cost_bps"]
+
+    assert costs["passive"] < costs["balanced"] < costs["aggressive"]
+
+    bad = client.post(
+        "/api/v1/execution/smart-route",
+        json={
+            "symbol": "BTC/USDT",
+            "side": "buy",
+            "order_notional_usd": 500.0,  # below minimum $10K
+            "urgency": "balanced",
+        },
+    )
+    assert bad.status_code == 422

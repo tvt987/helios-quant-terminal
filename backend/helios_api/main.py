@@ -12,9 +12,17 @@ from .models import (
     HealthResponse,
     MarketsResponse,
     MarketSymbol,
+    OptionsGreeksRequest,
+    OptionsGreeksResponse,
     OrderBookSnapshot,
     OrderMatchRequest,
     OrderMatchResponse,
+    SmartRouteRequest,
+    SmartRouteResponse,
+)
+from .options_sor_engine import (
+    run_options_greeks_engine,
+    run_smart_order_router_engine,
 )
 from .quant_engine import (
     QuantEngineState,
@@ -25,10 +33,11 @@ from .quant_engine import (
 engine_state = QuantEngineState()
 
 app = FastAPI(
-    title="HELIOS QUANT TERMINAL — Institutional Quantitative Engine API",
+    title="HELIOS QUANT TERMINAL v3.0 — Institutional Quantitative Engine API",
     description=(
-        "Deterministic FIFO Price-Time L2 Matching Engine, 500-Bar Vectorized Strategy "
-        "Backtester (Sharpe, Sortino, Calmar, Parametric/Historical 99% VaR), and "
+        "Deterministic FIFO Price-Time L2 Matching Engine, Black-Scholes Options Pricing & "
+        "Multi-Leg Greeks Engine, KKT Multi-Venue Smart Order Router (SOR), 500-Bar Vectorized "
+        "Strategy Backtester (Sharpe, Sortino, Calmar, Parametric/Historical 99% VaR), and "
         "2D 6x6 Parameter Grid-Search Optimizer."
     ),
     version=__version__,
@@ -53,7 +62,7 @@ def get_health() -> HealthResponse:
         service="helios-quant-api",
         version=__version__,
         markets_loaded=len(engine_state.books),
-        engine="deterministic-fifo-v2",
+        engine="deterministic-fifo-v3",
     )
 
 
@@ -103,3 +112,21 @@ def run_backtest(request: BacktestRequest) -> BacktestResponse:
 )
 def run_grid_search(request: GridSearchRequest) -> GridSearchResponse:
     return run_grid_search_engine(request)
+
+
+@app.post(
+    "/api/v1/options/greeks",
+    response_model=OptionsGreeksResponse,
+    tags=["Options"],
+)
+def compute_options_greeks(request: OptionsGreeksRequest) -> OptionsGreeksResponse:
+    return run_options_greeks_engine(request)
+
+
+@app.post(
+    "/api/v1/execution/smart-route",
+    response_model=SmartRouteResponse,
+    tags=["Execution"],
+)
+def compute_smart_route(request: SmartRouteRequest) -> SmartRouteResponse:
+    return run_smart_order_router_engine(request)
