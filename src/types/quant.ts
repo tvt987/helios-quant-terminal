@@ -1,0 +1,349 @@
+export type MarketSymbol =
+  | 'BTC/USDT'
+  | 'ETH/USDT'
+  | 'SOL/USDT'
+  | 'VN30F1M'
+  | 'XAU/USD'
+  | 'NVDA/USD';
+
+export type AssetClass = 'crypto' | 'vietnam-futures' | 'commodity' | 'equity';
+
+export type Timeframe = '1m' | '5m' | '15m' | '1H' | '4H';
+
+export type OrderSide = 'buy' | 'sell';
+
+export type OrderType = 'market' | 'limit' | 'stop-limit' | 'twap' | 'iceberg';
+
+export type ShockType =
+  | 'flash-crash'
+  | 'short-squeeze'
+  | 'whale-sweep'
+  | 'restore-liquidity';
+
+export type ShockRegime = 'normal' | 'flash-crash' | 'short-squeeze' | 'whale-impact';
+
+export type Locale = 'en' | 'vi';
+
+export type ThemeMode = 'dark' | 'light';
+
+export type TerminalView = 'desk' | 'backtest' | 'risk';
+
+export type StrategyId =
+  | 'ema-crossover'
+  | 'bb-reversion'
+  | 'vwap-scalper'
+  | 'grid-mm';
+
+export interface MarketConfig {
+  symbol: MarketSymbol;
+  nameEn: string;
+  nameVi: string;
+  exchange: string;
+  assetClass: AssetClass;
+  basePrice: number;
+  tickSize: number;
+  lotSize: number;
+  priceDecimals: number;
+  qtyDecimals: number;
+  quoteCurrency: string;
+  contractMultiplierUsd: number;
+  dailyVolatility: number;
+  baseDepthUsd: number;
+  maxLeverage: number;
+  maintenanceMarginRate: number;
+  seed: number;
+}
+
+export interface Candle {
+  time: number; // unix seconds
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface QueueEntry {
+  orderId: string;
+  qty: number;
+  timestamp: number;
+  isUser: boolean;
+  displayQty?: number;
+  reserveQty?: number;
+}
+
+export interface OrderBookLevel {
+  price: number;
+  qty: number;
+  cumulativeQty: number;
+  notionalUsd: number;
+  orderCount: number;
+  hasUserOrder: boolean;
+  queue: QueueEntry[];
+}
+
+export interface OrderBook {
+  symbol: MarketSymbol;
+  bids: OrderBookLevel[]; // descending by price
+  asks: OrderBookLevel[]; // ascending by price
+  bestBid: number;
+  bestAsk: number;
+  midPrice: number;
+  spreadAbs: number;
+  spreadBps: number;
+  bidDepthUsd: number;
+  askDepthUsd: number;
+  imbalance: number; // -1..+1
+  liquidityHealth: number; // 0..100
+}
+
+export interface RestingOrder {
+  orderId: string;
+  symbol: MarketSymbol;
+  side: OrderSide;
+  type: Exclude<OrderType, 'market'>;
+  price: number;
+  triggerPrice?: number;
+  triggered?: boolean;
+  totalQty: number;
+  filledQty: number;
+  remainingQty: number;
+  displayQty?: number;
+  reserveQty?: number;
+  twapTotalSlices?: number;
+  twapRemainingSlices?: number;
+  twapSliceQty?: number;
+  leverage: number;
+  timestamp: number;
+  status: 'resting' | 'pending-trigger' | 'twap-active' | 'filled' | 'cancelled';
+}
+
+export interface FillRecord {
+  fillId: string;
+  orderId: string;
+  symbol: MarketSymbol;
+  side: OrderSide;
+  orderType: OrderType;
+  liquidity: 'maker' | 'taker';
+  price: number;
+  qty: number;
+  notionalUsd: number;
+  feeRate: number;
+  feeUsd: number;
+  slippageBps: number;
+  realizedPnlUsd: number;
+  timestamp: number;
+}
+
+export interface TapePrint {
+  id: string;
+  price: number;
+  qty: number;
+  side: OrderSide;
+  timestamp: number;
+  isWhale?: boolean;
+}
+
+export interface Position {
+  symbol: MarketSymbol;
+  side: 'long' | 'short';
+  qty: number;
+  entryPrice: number;
+  markPrice: number;
+  leverage: number;
+  initialMarginUsd: number;
+  maintenanceMarginUsd: number;
+  unrealizedPnlUsd: number;
+  roePct: number;
+  liquidationPrice: number;
+  liquidationDistancePct: number;
+  updatedAt: number;
+}
+
+export interface OrderRequest {
+  symbol: MarketSymbol;
+  side: OrderSide;
+  type: OrderType;
+  qty: number;
+  price?: number;
+  triggerPrice?: number;
+  leverage: number;
+  twapSlices?: number;
+  icebergDisplayQty?: number;
+}
+
+export interface PreTradeEstimate {
+  estVwap: number;
+  slippageBps: number;
+  liquidity: 'maker' | 'taker';
+  feeRate: number;
+  feeUsd: number;
+  notionalUsd: number;
+  requiredMarginUsd: number;
+  estLiquidationPrice: number;
+  canFillImmediately: boolean;
+}
+
+export interface ExecutionResult {
+  orderId: string;
+  accepted: boolean;
+  reason?: string;
+  vwapPrice: number;
+  filledQty: number;
+  remainingQty: number;
+  slippageBps: number;
+  totalFeeUsd: number;
+  fills: FillRecord[];
+  restingOrder?: RestingOrder;
+  status: 'filled' | 'partial-resting' | 'resting' | 'pending-trigger' | 'twap-active' | 'rejected';
+}
+
+export interface MarketState {
+  symbol: MarketSymbol;
+  book: OrderBook;
+  candlesByTf: Record<Timeframe, Candle[]>;
+  lastPrice: number;
+  open24h: number;
+  high24h: number;
+  low24h: number;
+  change24hPct: number;
+  volume24hUsd: number;
+  tape: TapePrint[];
+  shockRegime: ShockRegime;
+  tickCounter: number;
+}
+
+export interface DeskAccountState {
+  initialBalanceUsd: number;
+  cashBalanceUsd: number;
+  realizedPnlUsd: number;
+  totalFeesUsd: number;
+  positions: Partial<Record<MarketSymbol, Position>>;
+  restingOrders: RestingOrder[];
+  fills: FillRecord[];
+}
+
+export interface DeskRiskSummary {
+  equityUsd: number;
+  cashBalanceUsd: number;
+  usedMarginUsd: number;
+  freeMarginUsd: number;
+  marginRatioPct: number;
+  unrealizedPnlUsd: number;
+  realizedPnlUsd: number;
+  totalFeesUsd: number;
+  grossExposureUsd: number;
+  netExposureUsd: number;
+  effectiveLeverage: number;
+}
+
+export interface IndicatorToggles {
+  ema9: boolean;
+  ema21: boolean;
+  bollinger: boolean;
+  vwap: boolean;
+  rsi: boolean;
+  macd: boolean;
+}
+
+export interface BollingerOutput {
+  upper: (number | null)[];
+  middle: (number | null)[];
+  lower: (number | null)[];
+  bandwidth: (number | null)[];
+  percentB: (number | null)[];
+}
+
+export interface MacdOutput {
+  macdLine: (number | null)[];
+  signalLine: (number | null)[];
+  histogram: (number | null)[];
+}
+
+export interface IndicatorBundle {
+  ema9: (number | null)[];
+  ema21: (number | null)[];
+  bollinger: BollingerOutput;
+  vwap: number[];
+  rsi: (number | null)[];
+  macd: MacdOutput;
+}
+
+export interface BacktestConfig {
+  symbol: MarketSymbol;
+  strategy: StrategyId;
+  fastPeriod: number;
+  slowPeriod: number;
+  stopLossPct: number;
+  takeProfitPct: number;
+  leverage: number;
+  initialCapital: number;
+  capitalCurrency: 'USD' | 'VND';
+  feeBps: number;
+  slippageBps: number;
+  barCount: number;
+}
+
+export interface BacktestTrade {
+  id: number;
+  side: 'long' | 'short';
+  entryBar: number;
+  exitBar: number;
+  entryTime: number;
+  exitTime: number;
+  entryPrice: number;
+  exitPrice: number;
+  qty: number;
+  notional: number;
+  grossPnl: number;
+  feePaid: number;
+  netPnl: number;
+  returnPct: number;
+  exitReason: 'signal' | 'stop-loss' | 'take-profit' | 'end-of-test';
+}
+
+export interface ReturnBucket {
+  label: string;
+  minPct: number;
+  maxPct: number;
+  count: number;
+  isPositive: boolean;
+}
+
+export interface BacktestResult {
+  config: BacktestConfig;
+  candlesCount: number;
+  executionTimeMs: number;
+  finalEquity: number;
+  totalReturnPct: number;
+  buyAndHoldReturnPct: number;
+  alphaPct: number;
+  sharpeRatio: number;
+  sortinoRatio: number;
+  calmarRatio: number;
+  maxDrawdownPct: number;
+  maxDrawdownDurationBars: number;
+  winRatePct: number;
+  profitFactor: number;
+  totalTrades: number;
+  winningTrades: number;
+  losingTrades: number;
+  avgWin: number;
+  avgLoss: number;
+  expectancy: number;
+  parametricVaR95Pct: number;
+  parametricVaR99Pct: number;
+  historicalVaR95Pct: number;
+  historicalVaR99Pct: number;
+  parametricVaR95Amount: number;
+  parametricVaR99Amount: number;
+  historicalVaR95Amount: number;
+  historicalVaR99Amount: number;
+  equityCurve: number[];
+  buyAndHoldCurve: number[];
+  underwaterDrawdown: number[];
+  trades: BacktestTrade[];
+  returnDistribution: ReturnBucket[];
+}
+
+export type LicenseTier = 'standard' | 'enterprise';
