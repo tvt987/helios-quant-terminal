@@ -30,6 +30,22 @@ SorVenueId = Literal[
     "cme-globex",
     "vn30f1m-hose-dark",
 ]
+RiskInstrumentId = Literal[
+    "BTC-PERP",
+    "ETH-PERP",
+    "VN30F1M",
+    "XAU-USD",
+    "NVDA-EQ",
+]
+HoldingHorizonDays = Literal[1, 5, 10]
+CrisisScenarioId = Literal[
+    "gfc-2008",
+    "covid-2020",
+    "rate-hike-2022",
+    "vn30-flash-crash",
+]
+MarginSurvivalVerdict = Literal["SURVIVES", "LIQUIDATION BREACH"]
+SabrTenorDays = Literal[7, 30, 90, 180]
 
 
 class HealthResponse(BaseModel):
@@ -397,4 +413,185 @@ class SmartRouteResponse(BaseModel):
     vwap_improvement_abs: float
     vwap_improvement_bps: float
     allocations: list[VenueAllocationItem]
+    execution_time_ms: float
+
+
+# ---------------------------------------------------------------------------
+# v4.0 Institutional VaR / CVaR Stress Studio & SABR IV Smile Surface Models
+# ---------------------------------------------------------------------------
+
+
+class RiskVarStressRequest(BaseModel):
+    weights: dict[RiskInstrumentId, float] | None = Field(
+        default=None,
+        description="Allocation weights across BTC-PERP, ETH-PERP, VN30F1M, XAU-USD, NVDA-EQ (auto-normalized to 100%)",
+    )
+    portfolio_notional_usd: float = Field(
+        default=2_500_000.0,
+        ge=100_000.0,
+        le=10_000_000.0,
+        description="Portfolio equity notional in USD ($100K to $10M)",
+    )
+    horizon_days: HoldingHorizonDays = Field(
+        default=1,
+        description="Holding horizon in trading days (1, 5, or 10)",
+    )
+    leverage: float = Field(
+        default=2.5,
+        ge=1.0,
+        le=5.0,
+        description="Portfolio gross leverage multiplier (1x to 5x)",
+    )
+    scenario_id: CrisisScenarioId = Field(
+        default="gfc-2008",
+        description="Active historical crisis stress replay preset",
+    )
+    num_paths: int = Field(
+        default=1000,
+        ge=200,
+        le=5000,
+        description="Number of seeded Box-Muller correlated Monte Carlo paths",
+    )
+    seed: int = Field(
+        default=20260401,
+        ge=1,
+        le=2_147_483_647,
+        description="Deterministic Mulberry32 simulation seed",
+    )
+    sabr_atm_vol: float = Field(
+        default=0.45,
+        ge=0.15,
+        le=0.95,
+        description="SABR ATM implied volatility sigma_0 (0.15 to 0.95)",
+    )
+    sabr_skew: float = Field(
+        default=-0.35,
+        ge=-0.85,
+        le=0.50,
+        description="SABR spot-volatility skew correlation rho (-0.85 to +0.50)",
+    )
+    sabr_convexity: float = Field(
+        default=0.55,
+        ge=0.10,
+        le=1.20,
+        description="SABR vol-of-vol smile convexity nu (0.10 to 1.20)",
+    )
+
+    @model_validator(mode="after")
+    def validate_weights(self) -> "RiskVarStressRequest":
+        if self.weights is not None:
+            for k, v in self.weights.items():
+                if v < 0:
+                    raise ValueError(f"weight for {k} must be non-negative")
+            if sum(self.weights.values()) <= 0:
+                raise ValueError("sum of portfolio weights must be strictly positive")
+        return self
+
+
+class ComponentVarItem(BaseModel):
+    symbol: RiskInstrumentId
+    name: str
+    weight_pct: float
+    notional_usd: float
+    annual_vol_pct: float
+    standalone_var_99_usd: float
+    component_var_99_usd: float
+    component_var_share_pct: float
+    mc_cvar_99_contrib_usd: float
+
+
+class VarHistogramBinItem(BaseModel):
+    bin_index: int
+    min_pnl_usd: float
+    max_pnl_usd: float
+    mid_pnl_usd: float
+    count: int
+    density_pct: float
+    is_cvar_tail: bool
+    is_var_95_tail: bool
+
+
+class CrisisAssetImpactItem(BaseModel):
+    symbol: RiskInstrumentId
+    weight_pct: float
+    shock_pct: float
+    leveraged_pnl_usd: float
+
+
+class CrisisStressResultItem(BaseModel):
+    scenario_id: CrisisScenarioId
+    name: str
+    subtitle: str
+    unlevered_return_pct: float
+    leveraged_return_pct: float
+    pnl_drawdown_usd: float
+    post_shock_equity_usd: float
+    maintenance_margin_usd: float
+    margin_surplus_usd: float
+    margin_surplus_pct: float
+    verdict: MarginSurvivalVerdict
+    asset_impacts: list[CrisisAssetImpactItem]
+
+
+class AutoDeleverageHedgeItem(BaseModel):
+    target_scenario_id: CrisisScenarioId
+    current_leverage: float
+    recommended_leverage: float
+    recommended_weights_pct: dict[RiskInstrumentId, int]
+    projected_drawdown_usd: float
+    projected_post_shock_equity_usd: float
+    projected_margin_surplus_pct: float
+    projected_verdict: MarginSurvivalVerdict
+    loss_reduction_usd: float
+    rationale: str
+
+
+class SabrSmilePointItem(BaseModel):
+    moneyness_pct: float
+    log_moneyness: float
+    implied_vol_pct: float
+
+
+class SabrTenorCurveItem(BaseModel):
+    tenor_days: SabrTenorDays
+    label: Literal["7D", "30D", "90D", "180D"]
+    atm_vol_pct: float
+    risk_reversal_25_pct: float
+    butterfly_25_pct: float
+    points: list[SabrSmilePointItem]
+
+
+class RiskVarStressResponse(BaseModel):
+    portfolio_notional_usd: float
+    gross_exposure_usd: float
+    horizon_days: HoldingHorizonDays
+    leverage: float
+    num_paths: int
+    seed: int
+    normalized_weights: dict[RiskInstrumentId, float]
+    portfolio_daily_vol_pct: float
+    portfolio_horizon_vol_pct: float
+    parametric_var_95_usd: float
+    parametric_var_95_pct: float
+    parametric_var_99_usd: float
+    parametric_var_99_pct: float
+    parametric_cvar_99_usd: float
+    parametric_cvar_99_pct: float
+    mc_var_95_usd: float
+    mc_var_95_pct: float
+    mc_var_99_usd: float
+    mc_var_99_pct: float
+    mc_cvar_99_usd: float
+    mc_cvar_99_pct: float
+    maintenance_margin_usd: float
+    margin_call_buffer_pct: float
+    diversification_benefit_usd: float
+    diversification_benefit_pct: float
+    component_var: list[ComponentVarItem]
+    histogram: list[VarHistogramBinItem]
+    active_crisis: CrisisStressResultItem
+    all_crises: list[CrisisStressResultItem]
+    auto_deleverage_hedge: AutoDeleverageHedgeItem
+    iv_smile_surface: list[SabrTenorCurveItem]
+    cholesky_lower: list[list[float]]
     execution_time_ms: float

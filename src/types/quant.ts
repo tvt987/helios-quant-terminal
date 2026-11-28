@@ -26,7 +26,7 @@ export type Locale = 'en' | 'vi';
 
 export type ThemeMode = 'dark' | 'light';
 
-export type TerminalView = 'desk' | 'backtest' | 'options' | 'router' | 'risk';
+export type TerminalView = 'desk' | 'backtest' | 'options' | 'router' | 'var-vol' | 'risk';
 
 export type StrategyId =
   | 'ema-crossover'
@@ -625,4 +625,177 @@ export interface SorResult {
   vwapImprovementBps: number;
   allocations: SorVenueAllocation[];
   executionTimeMs: number;
+}
+
+// ---------------------------------------------------------------------------
+// v4.0 Institutional VaR / CVaR Stress Studio & SABR IV Smile Surface Types
+// ---------------------------------------------------------------------------
+
+export type RiskInstrumentId =
+  | 'BTC-PERP'
+  | 'ETH-PERP'
+  | 'VN30F1M'
+  | 'XAU-USD'
+  | 'NVDA-EQ';
+
+export type HoldingHorizonDays = 1 | 5 | 10;
+
+export type CrisisScenarioId =
+  | 'gfc-2008'
+  | 'covid-2020'
+  | 'rate-hike-2022'
+  | 'vn30-flash-crash';
+
+export type MarginSurvivalVerdict = 'SURVIVES' | 'LIQUIDATION BREACH';
+
+export interface RiskInstrumentSpec {
+  symbol: RiskInstrumentId;
+  nameEn: string;
+  nameVi: string;
+  assetClass: string;
+  annualVol: number;
+  dailyVol: number;
+  defaultWeightPct: number;
+  accentColor: string;
+}
+
+export interface CrisisScenarioPreset {
+  id: CrisisScenarioId;
+  nameEn: string;
+  nameVi: string;
+  subtitle: string;
+  descriptionEn: string;
+  descriptionVi: string;
+  shocks: Record<RiskInstrumentId, number>;
+}
+
+export interface RiskVarInput {
+  weights: Record<RiskInstrumentId, number>;
+  portfolioNotionalUsd: number;
+  horizonDays: HoldingHorizonDays;
+  leverage: number;
+  scenarioId: CrisisScenarioId;
+  numPaths?: number;
+  seed?: number;
+}
+
+export interface ComponentVarAttribution {
+  symbol: RiskInstrumentId;
+  nameEn: string;
+  nameVi: string;
+  weightPct: number;
+  notionalUsd: number;
+  annualVolPct: number;
+  standaloneVar99Usd: number;
+  componentVar99Usd: number;
+  componentVarSharePct: number;
+  mcCvar99ContribUsd: number;
+  accentColor: string;
+}
+
+export interface VarHistogramBin {
+  binIndex: number;
+  minPnlUsd: number;
+  maxPnlUsd: number;
+  midPnlUsd: number;
+  count: number;
+  densityPct: number;
+  isCvarTail: boolean;
+  isVar95Tail: boolean;
+}
+
+export interface CrisisAssetImpact {
+  symbol: RiskInstrumentId;
+  weightPct: number;
+  shockPct: number;
+  leveragedPnlUsd: number;
+}
+
+export interface CrisisStressResult {
+  scenarioId: CrisisScenarioId;
+  nameEn: string;
+  nameVi: string;
+  subtitle: string;
+  unleveredReturnPct: number;
+  leveragedReturnPct: number;
+  pnlDrawdownUsd: number;
+  postShockEquityUsd: number;
+  maintenanceMarginUsd: number;
+  marginSurplusUsd: number;
+  marginSurplusPct: number;
+  verdict: MarginSurvivalVerdict;
+  assetImpacts: CrisisAssetImpact[];
+}
+
+export interface AutoDeleverageRecommendation {
+  targetScenarioId: CrisisScenarioId;
+  currentLeverage: number;
+  recommendedLeverage: number;
+  recommendedWeightsPct: Record<RiskInstrumentId, number>;
+  projectedDrawdownUsd: number;
+  projectedPostShockEquityUsd: number;
+  projectedMarginSurplusPct: number;
+  projectedVerdict: MarginSurvivalVerdict;
+  lossReductionUsd: number;
+  rationaleEn: string;
+  rationaleVi: string;
+}
+
+export interface RiskVarResult {
+  portfolioNotionalUsd: number;
+  grossExposureUsd: number;
+  horizonDays: HoldingHorizonDays;
+  leverage: number;
+  numPaths: number;
+  seed: number;
+  normalizedWeights: Record<RiskInstrumentId, number>;
+  portfolioDailyVolPct: number;
+  portfolioHorizonVolPct: number;
+  parametricVar95Usd: number;
+  parametricVar95Pct: number;
+  parametricVar99Usd: number;
+  parametricVar99Pct: number;
+  parametricCvar99Usd: number;
+  parametricCvar99Pct: number;
+  mcVar95Usd: number;
+  mcVar95Pct: number;
+  mcVar99Usd: number;
+  mcVar99Pct: number;
+  mcCvar99Usd: number;
+  mcCvar99Pct: number;
+  maintenanceMarginUsd: number;
+  marginCallBufferPct: number;
+  diversificationBenefitUsd: number;
+  diversificationBenefitPct: number;
+  componentVar: ComponentVarAttribution[];
+  histogram: VarHistogramBin[];
+  activeCrisis: CrisisStressResult;
+  allCrises: CrisisStressResult[];
+  autoDeleverageHedge: AutoDeleverageRecommendation;
+  choleskyLower: number[][];
+  executionTimeMs: number;
+}
+
+export type SabrTenorDays = 7 | 30 | 90 | 180;
+
+export interface SabrSmileParams {
+  atmVol: number; // sigma_0 in decimal (0.15..0.95)
+  skew: number; // rho (-0.85..+0.50)
+  convexity: number; // nu (0.10..1.20)
+}
+
+export interface SabrSmilePoint {
+  moneynessPct: number;
+  logMoneyness: number;
+  impliedVolPct: number;
+}
+
+export interface SabrTenorCurve {
+  tenorDays: SabrTenorDays;
+  label: '7D' | '30D' | '90D' | '180D';
+  accentColor: string;
+  atmVolPct: number;
+  riskReversal25Pct: number;
+  butterfly25Pct: number;
+  points: SabrSmilePoint[];
 }

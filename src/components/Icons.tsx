@@ -173,3 +173,11 @@ export const SmartRouterIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) 
     <path d="M6.7 12h4.3l6.5-6.2M11 12h6.5M11 12l6.5 6.2" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+
+export const VarVolatilityIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+    <path d="M3 19h18" strokeLinecap="round" />
+    <path d="M4 18c2.2 0 3.2-12 8-12s5.8 12 8 12" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M8.5 7v12" strokeLinecap="round" strokeDasharray="2 2" />
+  </svg>
+);

@@ -30,7 +30,7 @@ def test_health_endpoint_returns_ok_and_all_six_markets() -> None:
     body = resp.json()
     assert body["status"] == "ok"
     assert body["service"] == "helios-quant-api"
-    assert body["version"] == "3.0.0"
+    assert body["version"] == "4.0.0"
     assert body["markets_loaded"] == 6
 
 

@@ -1,14 +1,16 @@
 openapi: 3.1.0
 info:
-  title: HELIOS QUANT TERMINAL v3.0 — Institutional Quantitative Engine API
-  version: 3.0.0
-  summary: Deterministic FIFO L2 Matching Engine, Black-Scholes Options Greeks Surface, Multi-Venue SOR & 500-Bar Backtester
+  title: HELIOS QUANT TERMINAL v4.0 — Institutional Quantitative Engine API
+  version: 4.0.0
+  summary: Deterministic FIFO L2 Matching Engine, VaR/CVaR Crisis Stress & SABR IV Smile Studio, Black-Scholes Options Greeks Surface, Multi-Venue SOR & 500-Bar Backtester
   description: |
-    Production FastAPI 3.12 quantitative engine powering **Helios Quant Terminal v3.0**.
-    Exposes deterministic FIFO price-time order book matching, Black-Scholes-Merton European option pricing
-    with Abramowitz-Stegun CDF (`7.5e-8`) and multi-leg strategy Greeks/payoff analytics, KKT convex Multi-Venue
-    Smart Order Router (SOR) implementation shortfall minimization, 500-bar algorithmic strategy backtesting with
-    Parametric/Historical VaR (95%/99%), and 6x6 Sharpe Ratio Grid-Search optimization.
+    Production FastAPI 3.12 quantitative engine powering **Helios Quant Terminal v4.0**.
+    Exposes deterministic FIFO price-time order book matching, Parametric + 1,000-path Cholesky-correlated
+    Monte Carlo VaR (95%/99%) & Expected Shortfall (CVaR 99%) with 4 historical crisis replays, 1-click
+    Auto-Deleverage Hedge optimization and multi-tenor SABR IV Smile surface (`7D/30D/90D/180D`),
+    Black-Scholes-Merton European option pricing with Abramowitz-Stegun CDF (`7.5e-8`) and multi-leg
+    strategy Greeks/payoff analytics, KKT convex Multi-Venue Smart Order Router (SOR), 500-bar algorithmic
+    strategy backtesting, and 6x6 Sharpe Ratio Grid-Search optimization.
   contact:
     name: Truong Van Tinh (TVT Studio)
     email: tinhkun102@gmail.com
@@ -31,6 +33,8 @@ tags:
     description: Black-Scholes-Merton fair pricing, 5-Greek sensitivity, and multi-leg payoff modeling
   - name: Execution
     description: Multi-Venue Smart Order Router (SOR) & Implementation Shortfall optimization
+  - name: Risk
+    description: Parametric & Cholesky Monte Carlo VaR/CVaR, Historical Crisis Stress Replays, Auto-Deleverage Hedge & SABR IV Smile Surface
 
 paths:
   /health:
@@ -234,6 +238,46 @@ paths:
         '422':
           description: Validation error (out-of-range notional or unsupported market/urgency)
 
+  /api/v1/risk/var-stress:
+    post:
+      tags: [Risk]
+      summary: Compute Parametric + 1,000-path Cholesky Monte Carlo VaR/CVaR, 4 Crisis Stress Replays, Auto-Deleverage Hedge & SABR IV Smile Surface
+      operationId: computeRiskVarStress
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskVarStressRequest'
+            examples:
+              gfcStress2_5M:
+                summary: "$2.5M Multi-Asset Desk under 2008 GFC Stress (2.5x Leverage, 1d Horizon)"
+                value:
+                  weights:
+                    BTC-PERP: 25
+                    ETH-PERP: 15
+                    VN30F1M: 20
+                    XAU-USD: 15
+                    NVDA-EQ: 25
+                  portfolio_notional_usd: 2500000
+                  horizon_days: 1
+                  leverage: 2.5
+                  scenario_id: gfc-2008
+                  num_paths: 1000
+                  seed: 20260401
+                  sabr_atm_vol: 0.45
+                  sabr_skew: -0.35
+                  sabr_convexity: 0.55
+      responses:
+        '200':
+          description: Full VaR/CVaR telemetry, Euler Component VaR, 28-bin P&L distribution histogram, 4 historical crisis survival verdicts, Auto-Deleverage Hedge recommendation, and 4-tenor SABR IV Smile surface
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskVarStressResponse'
+        '422':
+          description: Validation error (out-of-range notional, invalid horizon/leverage/weights, or invalid SABR parameters)
+
 components:
   schemas:
     MarketSymbol:
@@ -266,13 +310,13 @@ components:
           example: helios-quant-api
         version:
           type: string
-          example: 3.0.0
+          example: 4.0.0
         markets_loaded:
           type: integer
           example: 6
         engine:
           type: string
-          example: deterministic-fifo-v3
+          example: deterministic-fifo-v4
 
     MarketSummary:
       type: object
@@ -1180,5 +1224,388 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VenueAllocationItem'
+        execution_time_ms:
+          type: number
+
+    RiskInstrumentId:
+      type: string
+      enum:
+        - BTC-PERP
+        - ETH-PERP
+        - VN30F1M
+        - XAU-USD
+        - NVDA-EQ
+
+    CrisisScenarioId:
+      type: string
+      enum:
+        - gfc-2008
+        - covid-2020
+        - rate-hike-2022
+        - vn30-flash-crash
+
+    MarginSurvivalVerdict:
+      type: string
+      enum:
+        - SURVIVES
+        - LIQUIDATION BREACH
+
+    RiskVarStressRequest:
+      type: object
+      properties:
+        weights:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: number
+          description: "Raw non-negative allocation weights across BTC-PERP, ETH-PERP, VN30F1M, XAU-USD, NVDA-EQ (auto-normalized to 100%)"
+        portfolio_notional_usd:
+          type: number
+          minimum: 100000
+          maximum: 10000000
+          default: 2500000
+        horizon_days:
+          type: integer
+          enum: [1, 5, 10]
+          default: 1
+        leverage:
+          type: number
+          minimum: 1.0
+          maximum: 5.0
+          default: 2.5
+        scenario_id:
+          $ref: '#/components/schemas/CrisisScenarioId'
+        num_paths:
+          type: integer
+          minimum: 200
+          maximum: 5000
+          default: 1000
+        seed:
+          type: integer
+          minimum: 1
+          default: 20260401
+        sabr_atm_vol:
+          type: number
+          minimum: 0.15
+          maximum: 0.95
+          default: 0.45
+        sabr_skew:
+          type: number
+          minimum: -0.85
+          maximum: 0.50
+          default: -0.35
+        sabr_convexity:
+          type: number
+          minimum: 0.10
+          maximum: 1.20
+          default: 0.55
+
+    ComponentVarItem:
+      type: object
+      required:
+        - symbol
+        - name
+        - weight_pct
+        - notional_usd
+        - annual_vol_pct
+        - standalone_var_99_usd
+        - component_var_99_usd
+        - component_var_share_pct
+        - mc_cvar_99_contrib_usd
+      properties:
+        symbol:
+          $ref: '#/components/schemas/RiskInstrumentId'
+        name:
+          type: string
+        weight_pct:
+          type: number
+        notional_usd:
+          type: number
+        annual_vol_pct:
+          type: number
+        standalone_var_99_usd:
+          type: number
+        component_var_99_usd:
+          type: number
+        component_var_share_pct:
+          type: number
+        mc_cvar_99_contrib_usd:
+          type: number
+
+    VarHistogramBinItem:
+      type: object
+      required:
+        - bin_index
+        - min_pnl_usd
+        - max_pnl_usd
+        - mid_pnl_usd
+        - count
+        - density_pct
+        - is_cvar_tail
+        - is_var_95_tail
+      properties:
+        bin_index:
+          type: integer
+        min_pnl_usd:
+          type: number
+        max_pnl_usd:
+          type: number
+        mid_pnl_usd:
+          type: number
+        count:
+          type: integer
+        density_pct:
+          type: number
+        is_cvar_tail:
+          type: boolean
+        is_var_95_tail:
+          type: boolean
+
+    CrisisAssetImpactItem:
+      type: object
+      required: [symbol, weight_pct, shock_pct, leveraged_pnl_usd]
+      properties:
+        symbol:
+          $ref: '#/components/schemas/RiskInstrumentId'
+        weight_pct:
+          type: number
+        shock_pct:
+          type: number
+        leveraged_pnl_usd:
+          type: number
+
+    CrisisStressResultItem:
+      type: object
+      required:
+        - scenario_id
+        - name
+        - subtitle
+        - unlevered_return_pct
+        - leveraged_return_pct
+        - pnl_drawdown_usd
+        - post_shock_equity_usd
+        - maintenance_margin_usd
+        - margin_surplus_usd
+        - margin_surplus_pct
+        - verdict
+        - asset_impacts
+      properties:
+        scenario_id:
+          $ref: '#/components/schemas/CrisisScenarioId'
+        name:
+          type: string
+        subtitle:
+          type: string
+        unlevered_return_pct:
+          type: number
+        leveraged_return_pct:
+          type: number
+        pnl_drawdown_usd:
+          type: number
+        post_shock_equity_usd:
+          type: number
+        maintenance_margin_usd:
+          type: number
+        margin_surplus_usd:
+          type: number
+        margin_surplus_pct:
+          type: number
+        verdict:
+          $ref: '#/components/schemas/MarginSurvivalVerdict'
+        asset_impacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/CrisisAssetImpactItem'
+
+    AutoDeleverageHedgeItem:
+      type: object
+      required:
+        - target_scenario_id
+        - current_leverage
+        - recommended_leverage
+        - recommended_weights_pct
+        - projected_drawdown_usd
+        - projected_post_shock_equity_usd
+        - projected_margin_surplus_pct
+        - projected_verdict
+        - loss_reduction_usd
+        - rationale
+      properties:
+        target_scenario_id:
+          $ref: '#/components/schemas/CrisisScenarioId'
+        current_leverage:
+          type: number
+        recommended_leverage:
+          type: number
+        recommended_weights_pct:
+          type: object
+          additionalProperties:
+            type: integer
+        projected_drawdown_usd:
+          type: number
+        projected_post_shock_equity_usd:
+          type: number
+        projected_margin_surplus_pct:
+          type: number
+        projected_verdict:
+          $ref: '#/components/schemas/MarginSurvivalVerdict'
+        loss_reduction_usd:
+          type: number
+        rationale:
+          type: string
+
+    SabrSmilePointItem:
+      type: object
+      required: [moneyness_pct, log_moneyness, implied_vol_pct]
+      properties:
+        moneyness_pct:
+          type: number
+        log_moneyness:
+          type: number
+        implied_vol_pct:
+          type: number
+
+    SabrTenorCurveItem:
+      type: object
+      required:
+        - tenor_days
+        - label
+        - atm_vol_pct
+        - risk_reversal_25_pct
+        - butterfly_25_pct
+        - points
+      properties:
+        tenor_days:
+          type: integer
+          enum: [7, 30, 90, 180]
+        label:
+          type: string
+          enum: [7D, 30D, 90D, 180D]
+        atm_vol_pct:
+          type: number
+        risk_reversal_25_pct:
+          type: number
+        butterfly_25_pct:
+          type: number
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/SabrSmilePointItem'
+
+    RiskVarStressResponse:
+      type: object
+      required:
+        - portfolio_notional_usd
+        - gross_exposure_usd
+        - horizon_days
+        - leverage
+        - num_paths
+        - seed
+        - normalized_weights
+        - portfolio_daily_vol_pct
+        - portfolio_horizon_vol_pct
+        - parametric_var_95_usd
+        - parametric_var_95_pct
+        - parametric_var_99_usd
+        - parametric_var_99_pct
+        - parametric_cvar_99_usd
+        - parametric_cvar_99_pct
+        - mc_var_95_usd
+        - mc_var_95_pct
+        - mc_var_99_usd
+        - mc_var_99_pct
+        - mc_cvar_99_usd
+        - mc_cvar_99_pct
+        - maintenance_margin_usd
+        - margin_call_buffer_pct
+        - diversification_benefit_usd
+        - diversification_benefit_pct
+        - component_var
+        - histogram
+        - active_crisis
+        - all_crises
+        - auto_deleverage_hedge
+        - iv_smile_surface
+        - cholesky_lower
+        - execution_time_ms
+      properties:
+        portfolio_notional_usd:
+          type: number
+        gross_exposure_usd:
+          type: number
+        horizon_days:
+          type: integer
+        leverage:
+          type: number
+        num_paths:
+          type: integer
+        seed:
+          type: integer
+        normalized_weights:
+          type: object
+          additionalProperties:
+            type: number
+        portfolio_daily_vol_pct:
+          type: number
+        portfolio_horizon_vol_pct:
+          type: number
+        parametric_var_95_usd:
+          type: number
+        parametric_var_95_pct:
+          type: number
+        parametric_var_99_usd:
+          type: number
+        parametric_var_99_pct:
+          type: number
+        parametric_cvar_99_usd:
+          type: number
+        parametric_cvar_99_pct:
+          type: number
+        mc_var_95_usd:
+          type: number
+        mc_var_95_pct:
+          type: number
+        mc_var_99_usd:
+          type: number
+        mc_var_99_pct:
+          type: number
+        mc_cvar_99_usd:
+          type: number
+        mc_cvar_99_pct:
+          type: number
+        maintenance_margin_usd:
+          type: number
+        margin_call_buffer_pct:
+          type: number
+        diversification_benefit_usd:
+          type: number
+        diversification_benefit_pct:
+          type: number
+        component_var:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComponentVarItem'
+        histogram:
+          type: array
+          items:
+            $ref: '#/components/schemas/VarHistogramBinItem'
+        active_crisis:
+          $ref: '#/components/schemas/CrisisStressResultItem'
+        all_crises:
+          type: array
+          items:
+            $ref: '#/components/schemas/CrisisStressResultItem'
+        auto_deleverage_hedge:
+          $ref: '#/components/schemas/AutoDeleverageHedgeItem'
+        iv_smile_surface:
+          type: array
+          items:
+            $ref: '#/components/schemas/SabrTenorCurveItem'
+        cholesky_lower:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
         execution_time_ms:
           type: number

@@ -17,6 +17,8 @@ from .models import (
     OrderBookSnapshot,
     OrderMatchRequest,
     OrderMatchResponse,
+    RiskVarStressRequest,
+    RiskVarStressResponse,
     SmartRouteRequest,
     SmartRouteResponse,
 )
@@ -29,16 +31,17 @@ from .quant_engine import (
     run_backtest_engine,
     run_grid_search_engine,
 )
+from .risk_var_engine import run_risk_var_stress_engine
 
 engine_state = QuantEngineState()
 
 app = FastAPI(
-    title="HELIOS QUANT TERMINAL v3.0 — Institutional Quantitative Engine API",
+    title="HELIOS QUANT TERMINAL v4.0 — Institutional Quantitative Engine API",
     description=(
-        "Deterministic FIFO Price-Time L2 Matching Engine, Black-Scholes Options Pricing & "
-        "Multi-Leg Greeks Engine, KKT Multi-Venue Smart Order Router (SOR), 500-Bar Vectorized "
-        "Strategy Backtester (Sharpe, Sortino, Calmar, Parametric/Historical 99% VaR), and "
-        "2D 6x6 Parameter Grid-Search Optimizer."
+        "Deterministic FIFO Price-Time L2 Matching Engine, Parametric + Seeded Monte Carlo "
+        "VaR/CVaR Historical-Shock Stress Studio & SABR IV Smile Engine, Black-Scholes Options "
+        "Pricing & Multi-Leg Greeks Engine, KKT Multi-Venue Smart Order Router (SOR), 500-Bar "
+        "Vectorized Strategy Backtester, and 2D 6x6 Parameter Grid-Search Optimizer."
     ),
     version=__version__,
     docs_url="/docs",
@@ -62,7 +65,7 @@ def get_health() -> HealthResponse:
         service="helios-quant-api",
         version=__version__,
         markets_loaded=len(engine_state.books),
-        engine="deterministic-fifo-v3",
+        engine="deterministic-fifo-v4",
     )
 
 
@@ -130,3 +133,12 @@ def compute_options_greeks(request: OptionsGreeksRequest) -> OptionsGreeksRespon
 )
 def compute_smart_route(request: SmartRouteRequest) -> SmartRouteResponse:
     return run_smart_order_router_engine(request)
+
+
+@app.post(
+    "/api/v1/risk/var-stress",
+    response_model=RiskVarStressResponse,
+    tags=["Risk"],
+)
+def compute_risk_var_stress(request: RiskVarStressRequest) -> RiskVarStressResponse:
+    return run_risk_var_stress_engine(request)

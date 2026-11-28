@@ -7,6 +7,7 @@ export interface Translations {
   navBacktest: string;
   navOptions: string;
   navRouter: string;
+  navVarVol: string;
   navRisk: string;
   licenseBtn: string;
   engineLive: string;
@@ -141,6 +142,8 @@ export interface Translations {
   optionsSubtitle: string;
   sorTitle: string;
   sorSubtitle: string;
+  varVolTitle: string;
+  varVolSubtitle: string;
 }
 
 export const TRANSLATIONS: Record<Locale, Translations> = {
@@ -151,6 +154,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     navBacktest: 'Algo Backtest',
     navOptions: 'Options Greeks',
     navRouter: 'Smart Router',
+    navVarVol: 'VaR & Vol Smile',
     navRisk: 'Risk & Corr',
     licenseBtn: '28.9M License',
     engineLive: 'LIVE TICK',
@@ -307,6 +311,8 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     optionsSubtitle: 'Exact Abramowitz-Stegun (7.5e-8) BSM pricing, 5-Greek sensitivity matrix, and multi-leg institutional payoff analytics',
     sorTitle: 'Multi-Venue Smart Order Router (SOR) & Implementation Shortfall Analyzer',
     sorSubtitle: 'KKT convex liquidity allocator across Binance Institutional, Coinbase Prime, CME Globex & VN30F1M HOSE Dark Pool',
+    varVolTitle: 'Institutional VaR / CVaR Historical-Shock Stress Studio & SABR IV Smile',
+    varVolSubtitle: '1,000-path Cholesky-correlated Monte Carlo VaR/Expected Shortfall, 4 historical crisis replays with Auto-Deleverage Hedge & multi-tenor SABR vol surface',
   },
   vi: {
     brandTitle: 'HELIOS QUANT',
@@ -315,6 +321,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     navBacktest: 'Backtest Algo',
     navOptions: 'Quyền Chọn Greeks',
     navRouter: 'Định Tuyến SOR',
+    navVarVol: 'VaR & Biến Động',
     navRisk: 'Rủi Ro & Tương Quan',
     licenseBtn: 'Bản Quyền 28.9M',
     engineLive: 'KHỚP THỰC',
@@ -471,5 +478,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     optionsSubtitle: 'Mô hình BSM chuẩn xác Abramowitz-Stegun (7.5e-8), ma trận 5 hệ số Greeks và đồ thị Payoff đa chân tổ chức',
     sorTitle: 'Bộ Định Tuyến Lệnh Thông Minh Đa Sàn (SOR) & Phân Tích Trượt Giá',
     sorSubtitle: 'Tối ưu lồi KKT phân bổ lệnh qua Binance Institutional, Coinbase Prime, CME Globex & VN30F1M HOSE Dark Pool',
+    varVolTitle: 'Phòng Kiểm Thử VaR / CVaR Sốc Lịch Sử & Bề Mặt Biến Động SABR',
+    varVolSubtitle: 'Mô phỏng 1.000 kịch bản Monte Carlo Cholesky 5×5, 4 cú sốc khủng hoảng kèm Tự Động Hạ Đòn Bẩy & Đường Cong IV Smile đa kỳ hạn',
   },
 };

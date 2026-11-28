@@ -43,6 +43,7 @@ import {
   ShieldRiskIcon,
   SmartRouterIcon,
   SunIcon,
+  VarVolatilityIcon,
 } from './components/Icons';
 import { OrderBookPanel } from './components/OrderBookPanel';
 import { OrderTicketPanel } from './components/OrderTicketPanel';
@@ -53,6 +54,7 @@ import { ShockLabBar } from './components/ShockLabBar';
 const AlgoBacktestLab = React.lazy(() => import('./components/AlgoBacktestLab'));
 const OptionsGreeksLab = React.lazy(() => import('./components/OptionsGreeksLab'));
 const SmartOrderRouterPanel = React.lazy(() => import('./components/SmartOrderRouterPanel'));
+const RiskVarVolatilityLab = React.lazy(() => import('./components/RiskVarVolatilityLab'));
 const RiskMatrixView = React.lazy(() => import('./components/RiskMatrixView'));
 const LicenseModal = React.lazy(() => import('./components/LicenseModal'));
 
@@ -149,7 +151,7 @@ export const App: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [isLive, speed]);
 
-  // Command Keyboard Shortcuts (Alt+1/2/3/4/5 view switching)
+  // Command Keyboard Shortcuts (Alt+1/2/3/4/5/6 view switching)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -158,7 +160,8 @@ export const App: React.FC = () => {
       else if (e.altKey && e.key === '2') setActiveView('backtest');
       else if (e.altKey && e.key === '3') setActiveView('options');
       else if (e.altKey && e.key === '4') setActiveView('router');
-      else if (e.altKey && e.key === '5') setActiveView('risk');
+      else if (e.altKey && e.key === '5') setActiveView('var-vol');
+      else if (e.altKey && e.key === '6') setActiveView('risk');
       else if (e.key === 'Escape' && licenseOpen) setLicenseOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -289,7 +292,7 @@ export const App: React.FC = () => {
                   className="text-[9px] font-mono-num px-1.5 py-0.5 rounded font-bold"
                   style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber)' }}
                 >
-                  v3.0 PRO
+                  v4.0 PRO
                 </span>
               </div>
               <div className="text-[9px] tracking-[0.16em] uppercase" style={{ color: 'var(--text-muted)' }}>
@@ -305,6 +308,7 @@ export const App: React.FC = () => {
                 { id: 'backtest', label: t.navBacktest, icon: CpuBacktestIcon },
                 { id: 'options', label: t.navOptions, icon: OptionsSurfaceIcon },
                 { id: 'router', label: t.navRouter, icon: SmartRouterIcon },
+                { id: 'var-vol', label: t.navVarVol, icon: VarVolatilityIcon },
                 { id: 'risk', label: t.navRisk, icon: ShieldRiskIcon },
               ] as const
             ).map((nav) => {
@@ -662,6 +666,21 @@ export const App: React.FC = () => {
           </Suspense>
         )}
 
+        {activeView === 'var-vol' && (
+          <Suspense
+            fallback={
+              <div
+                className="panel-card rounded-lg p-8 text-center text-xs font-mono-num"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Loading Institutional VaR / CVaR Historical-Shock Stress Studio &amp; SABR IV Smile...
+              </div>
+            }
+          >
+            <RiskVarVolatilityLab locale={locale} t={t} />
+          </Suspense>
+        )}
+
         {activeView === 'risk' && (
           <Suspense
             fallback={
@@ -695,10 +714,10 @@ export const App: React.FC = () => {
         }}
       >
         <span>
-          HELIOS QUANT TERMINAL v3.0 • L2 FIFO Engine, Black-Scholes Greeks Surface, Multi-Venue SOR &amp; FastAPI Quant Stack • TVT Studio
+          HELIOS QUANT TERMINAL v4.0 • L2 FIFO Engine, VaR/CVaR Crisis Stress Studio, SABR IV Smile, Options Greeks, Multi-Venue SOR &amp; FastAPI Stack • TVT Studio
         </span>
         <span>
-          Simulated Institutional Paper Desk • Zero Custody • Alt+1/2/3/4/5 Navigation
+          Simulated Institutional Paper Desk • Zero Custody • Alt+1/2/3/4/5/6 Navigation
         </span>
       </footer>
 
