@@ -20,6 +20,8 @@ export default defineConfig({
           if (
             id.includes('/src/engines/matchingEngine') ||
             id.includes('/src/engines/indicators') ||
+            id.includes('/src/engines/bookmapBattleEngine') ||
+            id.includes('/src/components/chartRenderer') ||
             id.includes('/src/data/markets')
           ) {
             return 'quant-core';

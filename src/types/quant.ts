@@ -799,3 +799,217 @@ export interface SabrTenorCurve {
   butterfly25Pct: number;
   points: SabrSmilePoint[];
 }
+
+// ---------------------------------------------------------------------------
+// v5.0 Bookmap Liquidity Heatmap, TradingView Pro Drawings & Live Algo Battle
+// ---------------------------------------------------------------------------
+
+export interface HeatmapCell {
+  priceBucket: number;
+  bidDepthUsd: number;
+  askDepthUsd: number;
+  totalDepthUsd: number;
+  intensity: number; // 0..1 normalized
+  side: 'bid' | 'ask' | 'neutral';
+  isWhaleWall: boolean; // > 75th percentile depth threshold
+}
+
+export interface SpoofPullEvent {
+  id: string;
+  barIndex: number;
+  time: number;
+  priceBucket: number;
+  side: 'bid' | 'ask';
+  prevDepthUsd: number;
+  nextDepthUsd: number;
+  dropPct: number; // 0..1 (e.g. 0.78 => 78% depth pulled)
+  tradedVolumeUsd: number;
+}
+
+export interface TradeBubble {
+  id: string;
+  barIndex: number;
+  time: number;
+  price: number;
+  qty: number;
+  notionalUsd: number;
+  side: OrderSide;
+  radiusPx: number;
+  isWhale: boolean;
+}
+
+export interface BookmapColumn {
+  barIndex: number;
+  time: number;
+  bucketStep: number;
+  cells: HeatmapCell[];
+  whaleThresholdUsd: number;
+}
+
+export interface BookmapState {
+  symbol: MarketSymbol;
+  bucketStep: number;
+  columns: BookmapColumn[];
+  bubbles: TradeBubble[];
+  spoofPulls: SpoofPullEvent[];
+  whaleWallCount: number;
+  activeWhaleBids: { price: number; depthUsd: number }[];
+  activeWhaleAsks: { price: number; depthUsd: number }[];
+  seenTapeIds: string[];
+}
+
+export interface ChartLayerToggles {
+  heatmap: boolean;
+  bubbles: boolean;
+  candles: boolean;
+}
+
+export interface ChartViewport {
+  visibleBars: number; // clamped 24..160
+  rightOffsetBars: number; // 0 = snapped to live right edge
+}
+
+export type DrawingTool =
+  | 'pointer'
+  | 'trendline'
+  | 'hline'
+  | 'fibonacci'
+  | 'rr-long'
+  | 'rr-short';
+
+export interface TrendlineDrawing {
+  id: string;
+  type: 'trendline';
+  startBar: number;
+  startPrice: number;
+  endBar: number;
+  endPrice: number;
+}
+
+export interface HLineDrawing {
+  id: string;
+  type: 'hline';
+  price: number;
+  label?: string;
+}
+
+export interface FibonacciDrawing {
+  id: string;
+  type: 'fibonacci';
+  startBar: number;
+  startPrice: number;
+  endBar: number;
+  endPrice: number;
+}
+
+export interface RiskRewardDrawing {
+  id: string;
+  type: 'rr-box';
+  side: 'long' | 'short';
+  startBar: number;
+  endBar: number;
+  entryPrice: number;
+  takeProfitPrice: number;
+  stopLossPrice: number;
+  qty: number;
+  leverage: number;
+}
+
+export type ChartDrawing =
+  | TrendlineDrawing
+  | HLineDrawing
+  | FibonacciDrawing
+  | RiskRewardDrawing;
+
+export interface FibonacciLevelSpec {
+  ratio: number;
+  label: string;
+  price: number;
+  strokeColor: string;
+  fillColor: string;
+}
+
+export interface RiskRewardMetrics {
+  rewardUsd: number;
+  riskUsd: number;
+  rewardPct: number;
+  riskPct: number;
+  rrRatio: number;
+  isValid: boolean;
+  summaryLabel: string;
+}
+
+export type BattleActorId = 'human' | 'mm-alpha' | 'apex-momentum';
+
+export type BattleMode = 'sprint-60s' | 'continuous';
+
+export interface BattleExecutionMarker {
+  id: string;
+  actor: BattleActorId;
+  barIndex: number;
+  time: number;
+  side: OrderSide;
+  price: number;
+  qty: number;
+  realizedPnlUsd: number;
+  reason: string;
+}
+
+export interface BattleBotAccount {
+  id: Exclude<BattleActorId, 'human'>;
+  name: string;
+  role: string;
+  color: string;
+  initialEquityUsd: number;
+  cashUsd: number;
+  positionQty: number; // >0 long, <0 short, 0 flat
+  avgEntryPrice: number;
+  realizedPnlUsd: number;
+  unrealizedPnlUsd: number;
+  equityUsd: number;
+  pnlUsd: number;
+  pnlPct: number;
+  tradesCount: number;
+  winningTrades: number;
+  closingTrades: number;
+  winRatePct: number;
+  totalFeesUsd: number;
+  lastSignal: string;
+  equityCurve: number[];
+}
+
+export interface AlgoBattleState {
+  active: boolean;
+  mode: BattleMode;
+  symbol: MarketSymbol;
+  startedAt: number;
+  elapsedSec: number;
+  durationSec: number;
+  finished: boolean;
+  tickCount: number;
+  humanBaselineEquityUsd: number;
+  humanEquityCurve: number[];
+  humanTrades: number;
+  humanWinningTrades: number;
+  humanClosingTrades: number;
+  bots: {
+    'mm-alpha': BattleBotAccount;
+    'apex-momentum': BattleBotAccount;
+  };
+  markers: BattleExecutionMarker[];
+}
+
+export interface BattleLeaderboardEntry {
+  rank: 1 | 2 | 3;
+  actor: BattleActorId;
+  name: string;
+  role: string;
+  color: string;
+  pnlUsd: number;
+  pnlPct: number;
+  tradesCount: number;
+  winRatePct: number;
+  positionLabel: string;
+  lastSignal: string;
+  equityCurve: number[];
+}

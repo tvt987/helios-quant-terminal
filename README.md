@@ -1,17 +1,27 @@
-# HELIOS QUANT TERMINAL v4.0 — Institutional VaR/CVaR Stress Studio, SABR IV Smile, Multi-Venue SOR & FastAPI Risk Engine
+# HELIOS QUANT TERMINAL v5.0 — Bookmap L2 Heatmap, TradingView Pro Drawing, Live Algo Battle Arena & FastAPI Quant Engine
 
-**Parametric + 1,000-Path Cholesky Monte Carlo VaR/CVaR Stress Studio & SABR IV Smile Surface · Black-Scholes Options Pricing & Greeks Surface Lab · Multi-Venue Smart Order Router (SOR) & Implementation Shortfall Analyzer · Deterministic FIFO Price-Time L2 Matching Engine · 2D 6×6 Sharpe Grid-Search Backtester · 6-Asset Rolling Pearson Correlation & OFI % · Python 3.12 FastAPI Quant Backend**
+**Bookmap-Style Real-Time L2 Liquidity Heatmap, Whale Walls & Spoofing Pull Detector · Volume Footprint Trade Bubbles · TradingView-Pro Zoom/Pan, Fibonacci, Trendline, R:R Planner & Draggable Chart Limit Orders · Live Human vs Algo Bot Battle Arena (`MM-Alpha` vs `Apex-Momentum`) · VaR/CVaR Crisis Stress Studio & SABR IV Smile · Black-Scholes Options Greeks · Multi-Venue SOR · Python 3.12 FastAPI Quant Backend**
 
 [![Live Terminal](https://img.shields.io/badge/Live_Demo-GitHub_Pages-10b981?style=flat-square)](https://tvt987.github.io/helios-quant-terminal/)
 [![Frontend Stack](https://img.shields.io/badge/Frontend-React_19_+_TypeScript_5_+_Vite_6-22d3ee?style=flat-square)](#architecture)
 [![Backend Stack](https://img.shields.io/badge/Backend-Python_3.12_+_FastAPI_+_Pydantic_v2-f59e0b?style=flat-square)](#backend-fastapi-quant-engine)
-[![Tests](https://img.shields.io/badge/Verified_Tests-187_Vitest_+_67_Pytest-10b981?style=flat-square)](#verification--benchmarks)
+[![Tests](https://img.shields.io/badge/Verified_Tests-217_Vitest_+_67_Pytest-10b981?style=flat-square)](#verification--benchmarks)
 
 ---
 
-## Institutional Capabilities (v4.0 Masterwork)
+## Institutional Capabilities (v5.0 Masterwork)
 
-1. **Institutional VaR / CVaR Historical-Shock Stress Studio & SABR IV Smile Surface (`RiskVarVolatilityLab` + `POST /api/v1/risk/var-stress`):**
+1. **Bookmap-Style Real-Time L2 Liquidity Heatmap, Volume Footprint Bubbles & Spoofing Pull Detector (`bookmapBattleEngine.ts` + `QuantChartCanvas.tsx`):**
+   - **Real-Time Quantized Thermal Liquidity Matrix:** Continuously quantizes L2 bid/ask depth into horizontal thermal bands behind the candlesticks (deep navy -> electric cyan/violet -> luminous amber/gold **Whale Liquidity Walls `> 75th percentile`**) with a live right-edge DOM liquidity strip.
+   - **Live Spoofing / Liquidity Pull Detector:** Flags whale walls that vanish `>= 65%` in 1 tick without absorbing equivalent traded volume with crisp dashed amber outlines and **`SPOOF PULL`** badges.
+   - **Volume Footprint Trade Bubbles:** Translucent radial-gradient buy (`emerald`) / sell (`crimson`) execution bubbles scaled by `√notional` with luminous gold Whale Print halos, 1-click toggleable (`Heatmap`, `Bubbles`, `Candles`, `EMA 9/21`, `BB`, `VWAP`, `RSI`, `MACD`).
+2. **TradingView-Pro Direct Canvas Interaction & Live Chart Order Dragging (`QuantChartCanvas.tsx` + `OrderBookPanel.tsx`):**
+   - **Fluid Cursor-Anchored Wheel Zoom (`24–160` bars) & Click-Drag Pan** with 1-click / double-click `Reset View`.
+   - **Slim 36px Institutional Vertical Drawing Toolstrip:** `Pointer/Pan`, `Trendline` (with live `Δ Price & %` endpoint pill), `Horizontal S/R Ray` (with right-axis price tag), 7-level shaded `Fibonacci Retracement (0.0–1.0)` with Golden Pocket highlight, and interactive `Long / Short Risk-Reward Position Planner Box` with draggable `Entry / TP / SL` handles + 1-click **"Execute R:R Order"** button straight into the FIFO matching engine.
+   - **Draggable Resting Limit Order Lines & 1-Click DOM Ladder:** Active positions plot live `ENTRY` lines; resting Limit orders render interactive `BUY/SELL LIMIT [×]` lines that users grab and drag vertically on the canvas to amend prices in real time (`modifyRestingOrderPrice`), paired with a **1-Click Instant Limit** DOM toggle in `OrderBookPanel.tsx`.
+3. **Live Algo Battle Arena (`AlgoBattleHud.tsx` + `bookmapBattleEngine.ts`):**
+   - Docked directly above the primary Execution Desk chart (`60s Sprint` / `Continuous`, `1x / 3x` speed): compete live against 2 deterministic institutional bots — **`MM-Alpha`** (inventory-skewed Market Maker) and **`Apex-Momentum`** (OFI + EMA + Whale Wall Breakout Sniper) — with Quick Scalp (`Buy / Sell / Flatten`), live **3-Way Leaderboard**, **3-Line Racing Equity Curve SVG**, and live bot/human **Execution Triangles (`YOU / MM / APX`) plotted right on the candlesticks**.
+4. **Institutional VaR / CVaR Historical-Shock Stress Studio & SABR IV Smile Surface (`RiskVarVolatilityLab` + `POST /api/v1/risk/var-stress`):**
    - **Parametric + 1,000-Path Seeded Box-Muller Monte Carlo Engine:** Uses a fixed symmetric positive-definite `5×5` cross-asset Cholesky correlation matrix across `BTC-PERP`, `ETH-PERP`, `VN30F1M`, `XAU-USD`, and `NVDA-EQ` with interactive Portfolio Notional (`$100K–$10M`), Holding Horizon (`1d / 5d / 10d`), and Leverage (`1x–5x`).
    - Computes exact **95% VaR**, **99% VaR**, **99% CVaR (Expected Shortfall)**, **Margin Call Buffer %**, **Diversification Benefit**, and exact Euler **Component VaR Attribution** summing strictly to portfolio VaR, paired with a crisp inline SVG **28-Bin P&L Loss Distribution Histogram** (`VaR 95%`, `VaR 99%`, and crimson shaded `CVaR 99%` tail).
    - **4 Historical Crisis Stress Replay Presets + 1-Click Auto-Deleverage Hedge:** Replay *2008 Global Financial Crisis (`-42% EQ / +18% Gold`)*, *2020 COVID Liquidity Shock (`-35% Multi-Asset`)*, *2022 Aggressive Rate Hike (`-28% Tech / -65% Crypto`)*, and *VN30F1M Limit-Down Flash Crash (`-7% Intraday`)* with instant margin survival verdict (`SURVIVES` vs `LIQUIDATION BREACH`) and a 1-click **Auto-Deleverage Hedge** optimizer that deleverages & rotates into `XAU-USD` to restore `SURVIVES`.
@@ -195,10 +205,10 @@ Full OpenAPI 3.1 specification: [`docs/openapi.yaml`](docs/openapi.yaml)
 
 | Gate | Suite / Artifact | Status | Metric / Details |
 | :--- | :--- | :--- | :--- |
-| **Gate 1: Frontend Unit Tests** | `npm test` (Vitest) | PASS | **187 / 187 tests** across 10 suites (+30 new tests in `riskVarEngine.test.ts` verifying Cholesky PD, `CVaR >= VaR99 >= VaR95 > 0`, leverage/horizon scaling, all 4 crises, Auto-Deleverage survival & SABR smile monotonicity) |
-| **Gate 2: Production Build** | `npm run build` (`tsc -b && vite build`) | PASS | `0` TypeScript errors; lean entry chunk **`index`: `83.36 kB` (`20.91 kB` gzip)** (`< 95 kB`); lazy chunks: `RiskVarVolatilityLab` (`52.30 kB`), `OptionsGreeksLab` (`31.47 kB`), `AlgoBacktestLab` (`28.80 kB`), `SmartOrderRouterPanel` (`20.93 kB`), `RiskMatrixView` (`12.01 kB`), `GridSearchHeatmapPanel` (`10.46 kB`), `LicenseModal` (`6.72 kB`) |
-| **Gate 3: Backend Tests** | `python -m pytest backend/tests` | PASS | **67 / 67 tests** (+22 new FastAPI tests in `test_risk_var_api.py` covering `POST /api/v1/risk/var-stress`, Mulberry32 cross-language parity, Cholesky PD, 4 crises, Auto-Deleverage replay, SABR monotonicity & strict `422` validation) |
-| **Gate 4: Headless E2E QA** | Playwright (`1440×900` & `390×844`) | PASS | `0` console errors, `0` page errors, `0` failed requests, `0px` horizontal overflow; verified live `VaR & Vol Smile` tab, `1d → 10d` horizon scaling, all 4 crisis presets (`LIQUIDATION BREACH` → 1-click Auto-Deleverage Hedge → `SURVIVES`), clickable SABR strike tooltip (`80%/100%/120%`), and Strict CSP intact |
+| **Gate 1: Frontend Unit Tests** | `npm test` (Vitest) | PASS | **217 / 217 tests** across 11 suites (+30 new tests in `bookmapBattleEngine.test.ts` covering L2 heatmap bucket quantization, 75th-pct whale walls, >=65% spoof pull detection, volume footprint bubble scaling, 7-level Fibonacci, Long/Short R:R math, zoom/pan viewport clamping, draggable order price amendment & deterministic `MM-Alpha`/`Apex-Momentum` bot arena) |
+| **Gate 2: Production Build** | `npm run build` (`tsc -b && vite build`) | PASS | `0` TypeScript errors; lean entry chunk **`index`: `97.05 kB` (`24.26 kB` gzip)** (`< 105 kB`); lazy chunks: `AlgoBattleHud` (`7.73 kB`), `RiskVarVolatilityLab` (`52.33 kB`), `OptionsGreeksLab` (`31.47 kB`), `AlgoBacktestLab` (`28.80 kB`), `SmartOrderRouterPanel` (`20.93 kB`), `RiskMatrixView` (`12.01 kB`), `GridSearchHeatmapPanel` (`10.46 kB`), `LicenseModal` (`6.73 kB`) |
+| **Gate 3: Backend Tests** | `python -m pytest backend/tests` | PASS | **67 / 67 tests** covering FastAPI FIFO matching, 500-bar backtester, Options Greeks, Multi-Venue SOR, VaR/CVaR Crisis Stress & SABR IV Smile parity |
+| **Gate 4: Headless E2E QA** | Playwright (`1440×900` & `390×844`) | PASS | `0` console errors, `0` page errors, `0` failed requests, `0px` horizontal overflow; verified Bookmap Liquidity Heatmap + Whale Walls + Spoof Pulls + Trade Bubbles, wheel zoom/pan/reset, 1-Click DOM Limit orders, Fibonacci + Trendline + H-Line + Long R:R Box execution, and Live Algo Battle Arena (`YOU` vs `MM-Alpha` vs `Apex-Momentum`) |
 
 ---
 

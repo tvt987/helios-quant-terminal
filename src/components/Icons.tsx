@@ -181,3 +181,68 @@ export const VarVolatilityIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }
     <path d="M8.5 7v12" strokeLinecap="round" strokeDasharray="2 2" />
   </svg>
 );
+
+export const PointerToolIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={className} aria-hidden="true">
+    <path d="M5 4l6.5 16 2.5-5.5L20 12 5 4Z" strokeLinejoin="round" />
+  </svg>
+);
+
+export const TrendlineToolIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={className} aria-hidden="true">
+    <circle cx="5.5" cy="17.5" r="2" />
+    <circle cx="18.5" cy="6.5" r="2" />
+    <path d="M7.1 16.1 16.9 7.9" strokeLinecap="round" />
+  </svg>
+);
+
+export const HorizontalRayIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={className} aria-hidden="true">
+    <circle cx="6" cy="12" r="2" />
+    <path d="M8 12h13" strokeLinecap="round" />
+    <path d="M16 9l3 3-3 3" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+export const FibonacciToolIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+    <path d="M4 5h16M4 10h16M4 14.5h16M4 19h16" strokeLinecap="round" />
+    <circle cx="7" cy="5" r="1.4" fill="currentColor" />
+    <circle cx="17" cy="19" r="1.4" fill="currentColor" />
+  </svg>
+);
+
+export const RiskRewardLongIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+    <rect x="4" y="4" width="16" height="9" rx="1" fill="#10b981" fillOpacity="0.28" stroke="#10b981" />
+    <rect x="4" y="13" width="16" height="7" rx="1" fill="#f43f5e" fillOpacity="0.28" stroke="#f43f5e" />
+    <path d="M4 13h16" stroke="currentColor" strokeWidth="1.8" />
+  </svg>
+);
+
+export const RiskRewardShortIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+    <rect x="4" y="4" width="16" height="7" rx="1" fill="#f43f5e" fillOpacity="0.28" stroke="#f43f5e" />
+    <rect x="4" y="11" width="16" height="9" rx="1" fill="#10b981" fillOpacity="0.28" stroke="#10b981" />
+    <path d="M4 11h16" stroke="currentColor" strokeWidth="1.8" />
+  </svg>
+);
+
+export const TrashClearIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+    <path d="M4 7h16M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7m-8.5 0 .9 12.2A1.8 1.8 0 0 0 9.2 21h5.6a1.8 1.8 0 0 0 1.8-1.8L17.5 7" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+export const BattleArenaIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={className} aria-hidden="true">
+    <path d="M5 19 19 5M14 5h5v5M5 5l6 6m2 2 6 6M5 14v5h5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+export const ResetViewIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" strokeLinecap="round" strokeLinejoin="round" />
+    <circle cx="12" cy="12" r="2.2" />
+  </svg>
+);

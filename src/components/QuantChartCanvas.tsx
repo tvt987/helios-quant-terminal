@@ -1,48 +1,155 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MARKETS_BY_SYMBOL, TIMEFRAMES } from '../data/markets';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MARKETS_BY_SYMBOL, TIMEFRAMES, roundToTick } from '../data/markets';
+import {
+  DEFAULT_VISIBLE_BARS,
+  clampViewport,
+  createDefaultRiskRewardBox,
+  getVisibleSliceRange,
+  panViewportByBars,
+  updateRiskRewardHandle,
+  zoomViewportAtCursor,
+} from '../engines/bookmapBattleEngine';
 import { computeAllIndicators } from '../engines/indicators';
 import type {
+  BattleExecutionMarker,
+  BookmapState,
   Candle,
+  ChartDrawing,
+  ChartLayerToggles,
+  ChartViewport,
+  DrawingTool,
   IndicatorToggles,
   MarketSymbol,
+  OrderBook,
+  Position,
+  RestingOrder,
+  RiskRewardDrawing,
   ThemeMode,
   Timeframe,
 } from '../types/quant';
+import {
+  FibonacciToolIcon,
+  HorizontalRayIcon,
+  PointerToolIcon,
+  ResetViewIcon,
+  RiskRewardLongIcon,
+  RiskRewardShortIcon,
+  TrashClearIcon,
+  TrendlineToolIcon,
+} from './Icons';
+import {
+  renderQuantChart,
+  type ChartGeometry,
+  type OrderHitbox,
+  type RiskRewardHitbox,
+} from './chartRenderer';
 
 interface QuantChartCanvasProps {
   symbol: MarketSymbol;
   candles: Candle[];
+  book: OrderBook;
+  bookmap: BookmapState;
   timeframe: Timeframe;
   onTimeframeChange: (tf: Timeframe) => void;
   indicators: IndicatorToggles;
   onToggleIndicator: (key: keyof IndicatorToggles) => void;
   theme: ThemeMode;
-  visibleBars?: number;
+  activePosition?: Position;
+  restingOrders: RestingOrder[];
+  battleMarkers: BattleExecutionMarker[];
+  onModifyOrderPrice: (orderId: string, newPrice: number) => void;
+  onCancelOrder: (orderId: string, symbol: MarketSymbol) => void;
+  onExecuteRiskReward: (box: RiskRewardDrawing) => void;
 }
+
+type DragInteraction =
+  | { kind: 'pan'; startX: number; initialViewport: ChartViewport }
+  | { kind: 'order'; orderId: string; previewPrice: number }
+  | { kind: 'rr-handle'; drawingId: string; handle: 'entry' | 'tp' | 'sl' };
 
 export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
   symbol,
   candles,
+  book,
+  bookmap,
   timeframe,
   onTimeframeChange,
   indicators,
   onToggleIndicator,
   theme,
-  visibleBars = 88,
+  activePosition,
+  restingOrders,
+  battleMarkers,
+  onModifyOrderPrice,
+  onCancelOrder,
+  onExecuteRiskReward,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [size, setSize] = useState({ width: 760, height: 420 });
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const [hoverY, setHoverY] = useState<number | null>(null);
+
+  const [size, setSize] = useState({ width: 700, height: 470 });
+  const [layers, setLayers] = useState<ChartLayerToggles>({
+    heatmap: true,
+    bubbles: true,
+    candles: true,
+  });
+  const [viewport, setViewport] = useState<ChartViewport>({
+    visibleBars: DEFAULT_VISIBLE_BARS,
+    rightOffsetBars: 0,
+  });
+  const [activeTool, setActiveTool] = useState<DrawingTool>('pointer');
+  const [drawingsBySymbol, setDrawingsBySymbol] = useState<
+    Partial<Record<MarketSymbol, ChartDrawing[]>>
+  >({});
+  const [pendingAnchor, setPendingAnchor] = useState<{ bar: number; price: number } | null>(null);
+  const [hoverPos, setHoverPos] = useState<{ x: number; y: number; localIdx: number } | null>(null);
+  const [dragState, setDragState] = useState<DragInteraction | null>(null);
+  const [hoveredOrderId, setHoveredOrderId] = useState<string | null>(null);
+  const [cursorStyle, setCursorStyle] = useState<string>('crosshair');
+  const [rrOverlayBoxes, setRrOverlayBoxes] = useState<RiskRewardHitbox[]>([]);
+
+  const geometryRef = useRef<ChartGeometry | null>(null);
+  const orderHitboxesRef = useRef<OrderHitbox[]>([]);
+  const rrHitboxesRef = useRef<RiskRewardHitbox[]>([]);
 
   const cfg = MARKETS_BY_SYMBOL[symbol];
-
   const bundle = useMemo(() => computeAllIndicators(candles), [candles]);
+  const drawings = drawingsBySymbol[symbol] ?? [];
 
-  const sliceStart = Math.max(0, candles.length - visibleBars);
-  const viewCandles = useMemo(() => candles.slice(sliceStart), [candles, sliceStart]);
+  const setSymbolDrawings = useCallback(
+    (updater: (prev: ChartDrawing[]) => ChartDrawing[]) => {
+      setDrawingsBySymbol((prev) => ({
+        ...prev,
+        [symbol]: updater(prev[symbol] ?? []),
+      }));
+    },
+    [symbol],
+  );
 
+  // Reset pending draft when switching symbol or tool
+  useEffect(() => {
+    setPendingAnchor(null);
+  }, [symbol, activeTool]);
+
+  // Clamp viewport whenever candle count changes
+  const clampedViewport = useMemo(
+    () => clampViewport(viewport, candles.length),
+    [viewport, candles.length],
+  );
+  const { startIdx, endIdx } = useMemo(
+    () => getVisibleSliceRange(clampedViewport, candles.length),
+    [clampedViewport, candles.length],
+  );
+
+  const isDefaultView =
+    clampedViewport.visibleBars === DEFAULT_VISIBLE_BARS &&
+    clampedViewport.rightOffsetBars === 0;
+
+  const handleResetView = useCallback(() => {
+    setViewport({ visibleBars: DEFAULT_VISIBLE_BARS, rightOffsetBars: 0 });
+  }, []);
+
+  // ResizeObserver for crisp HiDPI canvas sizing
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -58,9 +165,57 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
     return () => ro.disconnect();
   }, []);
 
+  // Non-passive native wheel listener for smooth cursor-anchored zoom
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || viewCandles.length === 0) return;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const geom = geometryRef.current;
+      const plotW = geom ? geom.plotW : rect.width;
+      const cursorRatio = Math.max(0, Math.min(1, x / Math.max(1, plotW)));
+      const zoomFactor = e.deltaY > 0 ? 1.14 : 0.87;
+      setViewport((prev) => zoomViewportAtCursor(prev, candles.length, zoomFactor, cursorRatio));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [candles.length]);
+
+  // Draft drawing preview while placing 2-point Trendline or Fibonacci
+  const draftDrawing: ChartDrawing | null = useMemo(() => {
+    if (!pendingAnchor || !hoverPos || !geometryRef.current) return null;
+    const g = geometryRef.current;
+    const endBar = g.xToAbsBar(hoverPos.x);
+    const endPrice = roundToTick(g.yToPrice(hoverPos.y), cfg.tickSize);
+    if (activeTool === 'trendline') {
+      return {
+        id: 'draft-tl',
+        type: 'trendline',
+        startBar: pendingAnchor.bar,
+        startPrice: pendingAnchor.price,
+        endBar,
+        endPrice,
+      };
+    }
+    if (activeTool === 'fibonacci') {
+      return {
+        id: 'draft-fib',
+        type: 'fibonacci',
+        startBar: pendingAnchor.bar,
+        startPrice: pendingAnchor.price,
+        endBar,
+        endPrice,
+      };
+    }
+    return null;
+  }, [pendingAnchor, hoverPos, activeTool, cfg.tickSize]);
+
+  // Primary HiDPI Render Effect
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || candles.length === 0) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -69,400 +224,332 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
     canvas.height = Math.floor(size.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const W = size.width;
-    const H = size.height;
-    const isDark = theme === 'dark';
+    const out = renderQuantChart({
+      ctx,
+      width: size.width,
+      height: size.height,
+      theme,
+      cfg,
+      candles,
+      startIdx,
+      endIdx,
+      bundle,
+      indicators,
+      layers,
+      bookmap,
+      book,
+      activePosition,
+      restingOrders,
+      drawings,
+      draftDrawing,
+      battleMarkers,
+      hoverPos,
+      draggingOrder:
+        dragState?.kind === 'order'
+          ? { orderId: dragState.orderId, previewPrice: dragState.previewPrice }
+          : null,
+      hoveredOrderId,
+    });
 
-    const palette = {
-      bg: isDark ? '#080c14' : '#ffffff',
-      grid: isDark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(15, 23, 42, 0.07)',
-      divider: isDark ? '#1c2638' : '#d4dde9',
-      axisText: isDark ? '#94a3b8' : '#475569',
-      up: isDark ? '#10b981' : '#059669',
-      down: isDark ? '#f43f5e' : '#e11d48',
-      upVol: isDark ? 'rgba(16, 185, 129, 0.24)' : 'rgba(5, 150, 105, 0.22)',
-      downVol: isDark ? 'rgba(244, 63, 94, 0.24)' : 'rgba(225, 29, 72, 0.22)',
-      ema9: isDark ? '#22d3ee' : '#0891b2',
-      ema21: isDark ? '#f59e0b' : '#d97706',
-      bbStroke: isDark ? 'rgba(129, 140, 248, 0.72)' : 'rgba(79, 70, 229, 0.65)',
-      bbFill: isDark ? 'rgba(129, 140, 248, 0.09)' : 'rgba(79, 70, 229, 0.08)',
-      vwap: isDark ? '#e879f9' : '#c026d3',
-      rsiLine: isDark ? '#38bdf8' : '#0284c7',
-      rsiZone: isDark ? 'rgba(56, 189, 248, 0.07)' : 'rgba(2, 132, 199, 0.06)',
-      macdLine: isDark ? '#22d3ee' : '#0891b2',
-      macdSig: isDark ? '#f59e0b' : '#d97706',
-      crosshair: isDark ? 'rgba(241, 245, 249, 0.32)' : 'rgba(15, 23, 42, 0.3)',
-      tagBg: isDark ? '#1e293b' : '#0f172a',
-      tagText: '#f8fafc',
-    };
-
-    ctx.fillStyle = palette.bg;
-    ctx.fillRect(0, 0, W, H);
-
-    const rightAxisW = Math.min(76, Math.max(58, W * 0.1));
-    const plotW = Math.max(60, W - rightAxisW);
-    const topPad = 14;
-    const bottomAxisH = 22;
-    const usableH = H - topPad - bottomAxisH;
-
-    const subPaneCount = (indicators.rsi ? 1 : 0) + (indicators.macd ? 1 : 0);
-    const subPaneH = subPaneCount > 0 ? Math.max(58, Math.floor(usableH * (subPaneCount === 2 ? 0.19 : 0.23))) : 0;
-    const mainH = Math.max(120, usableH - subPaneCount * subPaneH);
-    const mainTop = topPad;
-    const mainBottom = mainTop + mainH;
-
-    // Determine price range across visible candles & active overlays
-    let minPrice = Infinity;
-    let maxPrice = -Infinity;
-    let maxVol = 0;
-
-    for (let i = 0; i < viewCandles.length; i++) {
-      const c = viewCandles[i];
-      const absIdx = sliceStart + i;
-      minPrice = Math.min(minPrice, c.low);
-      maxPrice = Math.max(maxPrice, c.high);
-      maxVol = Math.max(maxVol, c.volume);
-      if (indicators.bollinger) {
-        const up = bundle.bollinger.upper[absIdx];
-        const lo = bundle.bollinger.lower[absIdx];
-        if (up !== null) maxPrice = Math.max(maxPrice, up);
-        if (lo !== null) minPrice = Math.min(minPrice, lo);
+    geometryRef.current = out.geometry;
+    orderHitboxesRef.current = out.orderHitboxes;
+    rrHitboxesRef.current = out.rrHitboxes;
+    setRrOverlayBoxes((prev) => {
+      if (
+        prev.length === out.rrHitboxes.length &&
+        prev.every(
+          (p, i) =>
+            p.drawingId === out.rrHitboxes[i].drawingId &&
+            Math.abs(p.executeAnchor.x - out.rrHitboxes[i].executeAnchor.x) < 1 &&
+            Math.abs(p.executeAnchor.y - out.rrHitboxes[i].executeAnchor.y) < 1,
+        )
+      ) {
+        return prev;
       }
-      if (indicators.vwap) {
-        const v = bundle.vwap[absIdx];
-        minPrice = Math.min(minPrice, v);
-        maxPrice = Math.max(maxPrice, v);
-      }
+      return out.rrHitboxes;
+    });
+  }, [
+    candles,
+    startIdx,
+    endIdx,
+    bundle,
+    indicators,
+    layers,
+    bookmap,
+    book,
+    activePosition,
+    restingOrders,
+    drawings,
+    draftDrawing,
+    battleMarkers,
+    hoverPos,
+    dragState,
+    hoveredOrderId,
+    size,
+    theme,
+    cfg,
+  ]);
+
+  // Hit-testing helpers
+  const hitTestCancelOrder = (x: number, y: number): OrderHitbox | null => {
+    for (const hb of orderHitboxesRef.current) {
+      const r = hb.cancelRect;
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return hb;
     }
+    return null;
+  };
 
-    if (!Number.isFinite(minPrice) || !Number.isFinite(maxPrice) || maxPrice <= minPrice) {
-      minPrice = cfg.basePrice * 0.98;
-      maxPrice = cfg.basePrice * 1.02;
+  const hitTestDragOrder = (x: number, y: number): OrderHitbox | null => {
+    const geom = geometryRef.current;
+    if (!geom || x > geom.plotW) return null;
+    for (const hb of orderHitboxesRef.current) {
+      const r = hb.tagRect;
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return hb;
+      if (Math.abs(y - hb.y) <= 6) return hb;
     }
+    return null;
+  };
 
-    const padSpan = (maxPrice - minPrice) * 0.08;
-    const pMin = minPrice - padSpan;
-    const pMax = maxPrice + padSpan;
-    const pRange = Math.max(1e-9, pMax - pMin);
-
-    const priceAreaH = mainH * 0.82;
-    const priceToY = (p: number) => mainTop + ((pMax - p) / pRange) * priceAreaH;
-    const stepX = plotW / viewCandles.length;
-    const idxToX = (i: number) => (i + 0.5) * stepX;
-
-    // 1. Horizontal price gridlines & right-axis labels
-    const gridRows = 5;
-    ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-
-    for (let r = 0; r <= gridRows; r++) {
-      const y = mainTop + (r / gridRows) * priceAreaH;
-      const pVal = pMax - (r / gridRows) * pRange;
-      ctx.strokeStyle = palette.grid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, Math.round(y) + 0.5);
-      ctx.lineTo(plotW, Math.round(y) + 0.5);
-      ctx.stroke();
-
-      ctx.fillStyle = palette.axisText;
-      ctx.fillText(pVal.toFixed(cfg.priceDecimals), plotW + 6, y);
+  const hitTestRrHandle = (
+    x: number,
+    y: number,
+  ): { drawingId: string; handle: 'entry' | 'tp' | 'sl' } | null => {
+    for (const hb of rrHitboxesRef.current) {
+      if (x < hb.xLeft - 6 || x > hb.xRight + 6) continue;
+      if (Math.abs(y - hb.tpY) <= 8) return { drawingId: hb.drawingId, handle: 'tp' };
+      if (Math.abs(y - hb.slY) <= 8) return { drawingId: hb.drawingId, handle: 'sl' };
+      if (Math.abs(y - hb.entryY) <= 8) return { drawingId: hb.drawingId, handle: 'entry' };
     }
+    return null;
+  };
 
-    // Vertical time gridlines (avoid left/right edge text clipping)
-    const vSteps = Math.min(6, Math.max(3, Math.floor(plotW / 115)));
-    const stride = Math.max(1, Math.floor(viewCandles.length / vSteps));
-    const startI = Math.max(2, Math.floor(stride / 2));
-    for (let i = startI; i < viewCandles.length; i += stride) {
-      const x = Math.round(idxToX(i)) + 0.5;
-      if (x < 26 || x > plotW - 26) continue;
-      ctx.strokeStyle = palette.grid;
-      ctx.beginPath();
-      ctx.moveTo(x, mainTop);
-      ctx.lineTo(x, H - bottomAxisH);
-      ctx.stroke();
-
-      const d = new Date(viewCandles[i].time * 1000);
-      const label = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
-      ctx.fillStyle = palette.axisText;
-      ctx.textAlign = 'center';
-      ctx.fillText(label, x, H - 10);
-    }
-    ctx.textAlign = 'left';
-
-    // Right axis vertical divider
-    ctx.strokeStyle = palette.divider;
-    ctx.beginPath();
-    ctx.moveTo(Math.round(plotW) + 0.5, 0);
-    ctx.lineTo(Math.round(plotW) + 0.5, H - bottomAxisH);
-    ctx.stroke();
-
-    // 2. Volume Histogram along bottom 18% of main pane
-    const volH = mainH * 0.16;
-    const barW = Math.max(1.5, Math.min(9, stepX * 0.68));
-    for (let i = 0; i < viewCandles.length; i++) {
-      const c = viewCandles[i];
-      const h = maxVol > 0 ? (c.volume / maxVol) * volH : 0;
-      const x = idxToX(i) - barW / 2;
-      ctx.fillStyle = c.close >= c.open ? palette.upVol : palette.downVol;
-      ctx.fillRect(x, mainBottom - h, barW, h);
-    }
-
-    // 3. Bollinger Bands shaded envelope + lines
-    if (indicators.bollinger) {
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i < viewCandles.length; i++) {
-        const up = bundle.bollinger.upper[sliceStart + i];
-        if (up !== null) {
-          const x = idxToX(i);
-          const y = priceToY(up);
-          if (!started) {
-            ctx.moveTo(x, y);
-            started = true;
-          } else {
-            ctx.lineTo(x, y);
-          }
-        }
-      }
-      for (let i = viewCandles.length - 1; i >= 0; i--) {
-        const lo = bundle.bollinger.lower[sliceStart + i];
-        if (lo !== null) {
-          ctx.lineTo(idxToX(i), priceToY(lo));
-        }
-      }
-      if (started) {
-        ctx.closePath();
-        ctx.fillStyle = palette.bbFill;
-        ctx.fill();
-      }
-      drawSeriesLine(ctx, bundle.bollinger.upper, sliceStart, viewCandles.length, idxToX, priceToY, palette.bbStroke, 1);
-      drawSeriesLine(ctx, bundle.bollinger.lower, sliceStart, viewCandles.length, idxToX, priceToY, palette.bbStroke, 1);
-      drawSeriesLine(ctx, bundle.bollinger.middle, sliceStart, viewCandles.length, idxToX, priceToY, palette.bbStroke, 0.9, [3, 3]);
-    }
-
-    // 4. Candlesticks
-    for (let i = 0; i < viewCandles.length; i++) {
-      const c = viewCandles[i];
-      const x = idxToX(i);
-      const isUp = c.close >= c.open;
-      const color = isUp ? palette.up : palette.down;
-
-      const yHigh = priceToY(c.high);
-      const yLow = priceToY(c.low);
-      const yOpen = priceToY(c.open);
-      const yClose = priceToY(c.close);
-
-      // Wick
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(Math.round(x) + 0.5, yHigh);
-      ctx.lineTo(Math.round(x) + 0.5, yLow);
-      ctx.stroke();
-
-      // Body
-      const bodyTop = Math.min(yOpen, yClose);
-      const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
-      ctx.fillStyle = color;
-      ctx.fillRect(x - barW / 2, bodyTop, barW, bodyH);
-    }
-
-    // 5. Overlay lines: EMA 9, EMA 21, Session VWAP
-    if (indicators.ema9) {
-      drawSeriesLine(ctx, bundle.ema9, sliceStart, viewCandles.length, idxToX, priceToY, palette.ema9, 1.4);
-    }
-    if (indicators.ema21) {
-      drawSeriesLine(ctx, bundle.ema21, sliceStart, viewCandles.length, idxToX, priceToY, palette.ema21, 1.4);
-    }
-    if (indicators.vwap) {
-      drawSeriesLine(ctx, bundle.vwap, sliceStart, viewCandles.length, idxToX, priceToY, palette.vwap, 1.35, [5, 3]);
-    }
-
-    // Live Last Price line + right-axis badge
-    const lastC = viewCandles[viewCandles.length - 1];
-    const lastY = priceToY(lastC.close);
-    const lastColor = lastC.close >= lastC.open ? palette.up : palette.down;
-    ctx.save();
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = lastColor;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, lastY);
-    ctx.lineTo(plotW, lastY);
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.fillStyle = lastColor;
-    ctx.fillRect(plotW + 1, lastY - 9, rightAxisW - 2, 18);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 10px "JetBrains Mono", monospace';
-    ctx.fillText(lastC.close.toFixed(cfg.priceDecimals), plotW + 5, lastY);
-
-    // 6. Sub-Panes (RSI 14 & MACD 12,26,9)
-    let cursorTop = mainBottom;
-
-    if (indicators.rsi) {
-      const pTop = cursorTop;
-      const pBot = pTop + subPaneH;
-      const rsiToY = (v: number) => pTop + 10 + ((100 - v) / 100) * (subPaneH - 18);
-
-      ctx.strokeStyle = palette.divider;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, pTop + 0.5);
-      ctx.lineTo(W, pTop + 0.5);
-      ctx.stroke();
-
-      // 70 / 30 shaded band
-      const y70 = rsiToY(70);
-      const y30 = rsiToY(30);
-      ctx.fillStyle = palette.rsiZone;
-      ctx.fillRect(0, y70, plotW, y30 - y70);
-
-      ctx.save();
-      ctx.setLineDash([2, 3]);
-      ctx.strokeStyle = palette.divider;
-      ctx.beginPath();
-      ctx.moveTo(0, y70);
-      ctx.lineTo(plotW, y70);
-      ctx.moveTo(0, y30);
-      ctx.lineTo(plotW, y30);
-      ctx.stroke();
-      ctx.restore();
-
-      drawSeriesLine(ctx, bundle.rsi, sliceStart, viewCandles.length, idxToX, rsiToY, palette.rsiLine, 1.35);
-
-      ctx.fillStyle = palette.axisText;
-      ctx.font = '9px "JetBrains Mono", monospace';
-      ctx.fillText('70', plotW + 6, y70);
-      ctx.fillText('30', plotW + 6, y30);
-      ctx.fillStyle = palette.rsiLine;
-      ctx.fillText('RSI(14)', 8, pTop + 10);
-
-      cursorTop = pBot;
-    }
-
-    if (indicators.macd) {
-      const pTop = cursorTop;
-      const pBot = pTop + subPaneH;
-
-      ctx.strokeStyle = palette.divider;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, pTop + 0.5);
-      ctx.lineTo(W, pTop + 0.5);
-      ctx.stroke();
-
-      let maxAbs = 1e-6;
-      for (let i = 0; i < viewCandles.length; i++) {
-        const idx = sliceStart + i;
-        const m = bundle.macd.macdLine[idx];
-        const s = bundle.macd.signalLine[idx];
-        const h = bundle.macd.histogram[idx];
-        if (m !== null) maxAbs = Math.max(maxAbs, Math.abs(m));
-        if (s !== null) maxAbs = Math.max(maxAbs, Math.abs(s));
-        if (h !== null) maxAbs = Math.max(maxAbs, Math.abs(h));
-      }
-      const midY = pTop + subPaneH / 2;
-      const halfSpan = (subPaneH - 18) / 2;
-      const macdToY = (v: number) => midY - (v / (maxAbs * 1.15)) * halfSpan;
-
-      // Zero line
-      ctx.strokeStyle = palette.grid;
-      ctx.beginPath();
-      ctx.moveTo(0, midY);
-      ctx.lineTo(plotW, midY);
-      ctx.stroke();
-
-      // Histogram bars
-      for (let i = 0; i < viewCandles.length; i++) {
-        const h = bundle.macd.histogram[sliceStart + i];
-        if (h === null) continue;
-        const x = idxToX(i) - barW / 2;
-        const y = macdToY(h);
-        ctx.fillStyle = h >= 0 ? palette.upVol : palette.downVol;
-        ctx.fillRect(x, Math.min(midY, y), barW, Math.max(1, Math.abs(y - midY)));
-      }
-
-      drawSeriesLine(ctx, bundle.macd.macdLine, sliceStart, viewCandles.length, idxToX, macdToY, palette.macdLine, 1.25);
-      drawSeriesLine(ctx, bundle.macd.signalLine, sliceStart, viewCandles.length, idxToX, macdToY, palette.macdSig, 1.2);
-
-      ctx.fillStyle = palette.macdLine;
-      ctx.font = '9px "JetBrains Mono", monospace';
-      ctx.fillText('MACD(12,26,9)', 8, pTop + 10);
-      ctx.fillStyle = palette.axisText;
-      ctx.fillText('0.0', plotW + 6, midY);
-
-      cursorTop = pBot;
-    }
-
-    // 7. Interactive Crosshair
-    if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < viewCandles.length) {
-      const cx = Math.round(idxToX(hoverIdx)) + 0.5;
-      ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = palette.crosshair;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(cx, mainTop);
-      ctx.lineTo(cx, H - bottomAxisH);
-      if (hoverY !== null && hoverY >= mainTop && hoverY <= mainBottom) {
-        ctx.moveTo(0, Math.round(hoverY) + 0.5);
-        ctx.lineTo(plotW, Math.round(hoverY) + 0.5);
-      }
-      ctx.stroke();
-      ctx.restore();
-
-      if (hoverY !== null && hoverY >= mainTop && hoverY <= mainTop + priceAreaH) {
-        const hoverPrice = pMax - ((hoverY - mainTop) / priceAreaH) * pRange;
-        ctx.fillStyle = palette.tagBg;
-        ctx.fillRect(plotW + 1, hoverY - 9, rightAxisW - 2, 18);
-        ctx.fillStyle = palette.tagText;
-        ctx.font = '10px "JetBrains Mono", monospace';
-        ctx.fillText(hoverPrice.toFixed(cfg.priceDecimals), plotW + 5, hoverY);
-      }
-    }
-  }, [viewCandles, sliceStart, bundle, indicators, size, theme, hoverIdx, hoverY, cfg]);
-
-  const activeLocalIdx = hoverIdx !== null && hoverIdx < viewCandles.length ? hoverIdx : viewCandles.length - 1;
-  const activeCandle = viewCandles[activeLocalIdx];
-  const activeAbsIdx = sliceStart + activeLocalIdx;
-
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const geom = geometryRef.current;
+    if (!geom) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    const rightAxisW = Math.min(76, Math.max(58, size.width * 0.1));
-    const plotW = Math.max(60, size.width - rightAxisW);
-    if (x < 0 || x > plotW) {
-      setHoverIdx(null);
-      setHoverY(null);
+    if (x < 0 || x > geom.plotW || y < geom.mainTop || y > geom.mainBottom) return;
+
+    // 1. Check resting order [x] Cancel button first
+    const cancelHit = hitTestCancelOrder(x, y);
+    if (cancelHit) {
+      onCancelOrder(cancelHit.orderId, cancelHit.symbol);
       return;
     }
-    const idx = Math.min(viewCandles.length - 1, Math.max(0, Math.floor((x / plotW) * viewCandles.length)));
-    setHoverIdx(idx);
-    setHoverY(y);
+
+    // 2. Check R:R Box draggable handles (TP / Entry / SL)
+    const rrHit = hitTestRrHandle(x, y);
+    if (rrHit) {
+      setDragState({ kind: 'rr-handle', drawingId: rrHit.drawingId, handle: rrHit.handle });
+      setCursorStyle('ns-resize');
+      return;
+    }
+
+    // 3. Check draggable Resting Limit Order line/tag
+    const orderHit = hitTestDragOrder(x, y);
+    if (orderHit && activeTool === 'pointer') {
+      setDragState({ kind: 'order', orderId: orderHit.orderId, previewPrice: orderHit.price });
+      setCursorStyle('ns-resize');
+      return;
+    }
+
+    const bar = geom.xToAbsBar(x);
+    const price = roundToTick(geom.yToPrice(y), cfg.tickSize);
+
+    // 4. Drawing Tool Click Actions
+    if (activeTool === 'hline') {
+      setSymbolDrawings((prev) => [
+        ...prev,
+        { id: `HL-${Date.now()}-${prev.length}`, type: 'hline', price },
+      ]);
+      setActiveTool('pointer');
+      return;
+    }
+
+    if (activeTool === 'rr-long' || activeTool === 'rr-short') {
+      const box = createDefaultRiskRewardBox(
+        activeTool === 'rr-long' ? 'long' : 'short',
+        bar,
+        price,
+        cfg,
+      );
+      setSymbolDrawings((prev) => [...prev, box]);
+      setActiveTool('pointer');
+      return;
+    }
+
+    if (activeTool === 'trendline' || activeTool === 'fibonacci') {
+      if (!pendingAnchor) {
+        setPendingAnchor({ bar, price });
+      } else {
+        const newDrawing: ChartDrawing =
+          activeTool === 'trendline'
+            ? {
+                id: `TL-${Date.now()}`,
+                type: 'trendline',
+                startBar: pendingAnchor.bar,
+                startPrice: pendingAnchor.price,
+                endBar: bar,
+                endPrice: price,
+              }
+            : {
+                id: `FIB-${Date.now()}`,
+                type: 'fibonacci',
+                startBar: pendingAnchor.bar,
+                startPrice: pendingAnchor.price,
+                endBar: bar,
+                endPrice: price,
+              };
+        setSymbolDrawings((prev) => [...prev, newDrawing]);
+        setPendingAnchor(null);
+        setActiveTool('pointer');
+      }
+      return;
+    }
+
+    // 5. Default Pointer mode -> Horizontal Click-Drag Pan
+    setDragState({ kind: 'pan', startX: x, initialViewport: clampedViewport });
+    setCursorStyle('grabbing');
   };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const geom = geometryRef.current;
+    if (!geom) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    // Active drag handling
+    if (dragState) {
+      if (dragState.kind === 'pan') {
+        const dx = x - dragState.startX;
+        const deltaBars = Math.round(dx / Math.max(3, geom.stepX));
+        setViewport(panViewportByBars(dragState.initialViewport, candles.length, deltaBars));
+        return;
+      }
+      if (dragState.kind === 'order') {
+        const clampedY = Math.max(geom.mainTop + 4, Math.min(geom.mainBottom - 4, y));
+        const nextPrice = roundToTick(geom.yToPrice(clampedY), cfg.tickSize);
+        setDragState({ kind: 'order', orderId: dragState.orderId, previewPrice: nextPrice });
+        return;
+      }
+      if (dragState.kind === 'rr-handle') {
+        const clampedY = Math.max(geom.mainTop + 4, Math.min(geom.mainBottom - 4, y));
+        const nextPrice = roundToTick(geom.yToPrice(clampedY), cfg.tickSize);
+        setSymbolDrawings((prev) =>
+          prev.map((d) =>
+            d.id === dragState.drawingId && d.type === 'rr-box'
+              ? updateRiskRewardHandle(d, dragState.handle, nextPrice, cfg.tickSize)
+              : d,
+          ),
+        );
+        return;
+      }
+    }
+
+    if (x < 0 || x > geom.plotW) {
+      setHoverPos(null);
+      setHoveredOrderId(null);
+      setCursorStyle('default');
+      return;
+    }
+
+    const localIdx = Math.min(
+      geom.viewCount - 1,
+      Math.max(0, Math.floor(x / Math.max(1e-6, geom.stepX))),
+    );
+    setHoverPos({ x, y, localIdx });
+
+    // Dynamic cursor feedback
+    if (hitTestCancelOrder(x, y)) {
+      setCursorStyle('pointer');
+      setHoveredOrderId(hitTestCancelOrder(x, y)?.orderId ?? null);
+    } else if (hitTestRrHandle(x, y)) {
+      setCursorStyle('ns-resize');
+      setHoveredOrderId(null);
+    } else {
+      const ordHit = activeTool === 'pointer' ? hitTestDragOrder(x, y) : null;
+      if (ordHit) {
+        setCursorStyle('ns-resize');
+        setHoveredOrderId(ordHit.orderId);
+      } else {
+        setHoveredOrderId(null);
+        setCursorStyle(activeTool === 'pointer' ? 'crosshair' : 'cell');
+      }
+    }
+  };
+
+  const finishDrag = useCallback(() => {
+    if (!dragState) return;
+    if (dragState.kind === 'order') {
+      onModifyOrderPrice(dragState.orderId, dragState.previewPrice);
+    }
+    setDragState(null);
+    setCursorStyle('crosshair');
+  }, [dragState, onModifyOrderPrice]);
+
+  const viewCandles = useMemo(() => candles.slice(startIdx, endIdx), [candles, startIdx, endIdx]);
+  const activeLocalIdx =
+    hoverPos !== null && hoverPos.localIdx < viewCandles.length
+      ? hoverPos.localIdx
+      : Math.max(0, viewCandles.length - 1);
+  const activeCandle = viewCandles[activeLocalIdx];
+  const activeAbsIdx = startIdx + activeLocalIdx;
+
+  const toggleLayer = (key: keyof ChartLayerToggles) => {
+    setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const layerChips: { key: keyof ChartLayerToggles; label: string; dotColor: string }[] = [
+    { key: 'heatmap', label: 'Heatmap', dotColor: '#fbbf24' },
+    { key: 'bubbles', label: 'Bubbles', dotColor: '#10b981' },
+    { key: 'candles', label: 'Candles', dotColor: '#f1f5f9' },
+  ];
 
   const indicatorChips: { key: keyof IndicatorToggles; label: string; dotColor: string }[] = [
     { key: 'ema9', label: 'EMA 9', dotColor: '#22d3ee' },
     { key: 'ema21', label: 'EMA 21', dotColor: '#f59e0b' },
-    { key: 'bollinger', label: 'BB(20,2)', dotColor: '#818cf8' },
+    { key: 'bollinger', label: 'BB', dotColor: '#818cf8' },
     { key: 'vwap', label: 'VWAP', dotColor: '#e879f9' },
-    { key: 'rsi', label: 'RSI(14)', dotColor: '#38bdf8' },
+    { key: 'rsi', label: 'RSI', dotColor: '#38bdf8' },
     { key: 'macd', label: 'MACD', dotColor: '#10b981' },
   ];
 
+  const drawingTools: { id: DrawingTool; title: string; icon: React.FC<{ className?: string }> }[] = [
+    { id: 'pointer', title: 'Pointer / Pan & Drag Orders', icon: PointerToolIcon },
+    { id: 'trendline', title: 'Trendline (Δ Price & %)', icon: TrendlineToolIcon },
+    { id: 'hline', title: 'Horizontal S/R Level', icon: HorizontalRayIcon },
+    { id: 'fibonacci', title: 'Fibonacci Retracement (7 Levels)', icon: FibonacciToolIcon },
+    { id: 'rr-long', title: 'Long Risk-Reward Planner Box', icon: RiskRewardLongIcon },
+    { id: 'rr-short', title: 'Short Risk-Reward Planner Box', icon: RiskRewardShortIcon },
+  ];
+
+  const toolHint =
+    activeTool === 'trendline'
+      ? pendingAnchor
+        ? 'TRENDLINE: Click end point to lock Δ Price'
+        : 'TRENDLINE: Click start point on chart'
+      : activeTool === 'fibonacci'
+        ? pendingAnchor
+          ? 'FIBONACCI: Click swing end point (7 levels)'
+          : 'FIBONACCI: Click swing high / low start point'
+        : activeTool === 'hline'
+          ? 'S/R RAY: Click any price level to place'
+          : activeTool === 'rr-long'
+            ? 'LONG R:R: Click entry price to drop interactive TP/SL box'
+            : activeTool === 'rr-short'
+              ? 'SHORT R:R: Click entry price to drop interactive TP/SL box'
+              : null;
+
   return (
     <div className="panel-card rounded-lg flex flex-col min-w-0 overflow-hidden h-full">
-      {/* Toolbar: Timeframes + Indicator Toggles */}
+      {/* Top Pro Toolbar: Timeframes + Bookmap Layer Toggles + Technical Indicators */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b"
+        className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 border-b"
         style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--bg-subtle)' }}
       >
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           {TIMEFRAMES.map((tf) => {
             const active = tf === timeframe;
             return (
@@ -471,7 +558,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
                 type="button"
                 data-testid={`tf-btn-${tf}`}
                 onClick={() => onTimeframeChange(tf)}
-                className="px-2 py-0.5 text-[11px] font-mono-num font-semibold rounded transition-colors cursor-pointer"
+                className="px-1.5 py-0.5 text-[10.5px] font-mono-num font-semibold rounded transition-colors cursor-pointer"
                 style={{
                   backgroundColor: active ? 'var(--accent-amber)' : 'transparent',
                   color: active ? '#06080d' : 'var(--text-secondary)',
@@ -483,7 +570,37 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
           })}
         </div>
 
+        {/* Bookmap Microstructure Layers + Technical Overlays */}
         <div className="flex flex-wrap items-center gap-1">
+          {layerChips.map((chip) => {
+            const on = layers[chip.key];
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                data-testid={`layer-toggle-${chip.key}`}
+                onClick={() => toggleLayer(chip.key)}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono-num font-semibold rounded border transition-all cursor-pointer"
+                style={{
+                  borderColor: on ? chip.dotColor : 'var(--border-hairline)',
+                  backgroundColor: on ? 'rgba(251, 191, 36, 0.1)' : 'transparent',
+                  color: on ? 'var(--text-primary)' : 'var(--text-muted)',
+                }}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full"
+                  style={{ backgroundColor: chip.dotColor, opacity: on ? 1 : 0.35 }}
+                />
+                {chip.label}
+              </button>
+            );
+          })}
+
+          <span
+            className="hidden sm:inline-block w-px h-3.5 mx-0.5"
+            style={{ backgroundColor: 'var(--border-strong)' }}
+          />
+
           {indicatorChips.map((chip) => {
             const on = indicators[chip.key];
             return (
@@ -492,7 +609,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
                 type="button"
                 data-testid={`ind-toggle-${chip.key}`}
                 onClick={() => onToggleIndicator(chip.key)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono-num font-medium rounded border transition-all cursor-pointer"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono-num font-medium rounded border transition-all cursor-pointer"
                 style={{
                   borderColor: on ? chip.dotColor : 'var(--border-hairline)',
                   backgroundColor: on ? 'var(--bg-elevated)' : 'transparent',
@@ -510,112 +627,218 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
         </div>
       </div>
 
-      {/* OHLCV + Indicator Live HUD */}
+      {/* OHLCV + Bookmap Liquidity Telemetry HUD */}
       {activeCandle && (
         <div
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-[11px] font-mono-num border-b"
+          className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0.5 px-2.5 py-1 text-[10.5px] font-mono-num border-b"
           style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--bg-surface)' }}
         >
-          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            {symbol}
-          </span>
-          <span style={{ color: 'var(--text-muted)' }}>
-            O <strong style={{ color: 'var(--text-primary)' }}>{activeCandle.open.toFixed(cfg.priceDecimals)}</strong>
-          </span>
-          <span style={{ color: 'var(--text-muted)' }}>
-            H <strong style={{ color: 'var(--bid-color)' }}>{activeCandle.high.toFixed(cfg.priceDecimals)}</strong>
-          </span>
-          <span style={{ color: 'var(--text-muted)' }}>
-            L <strong style={{ color: 'var(--ask-color)' }}>{activeCandle.low.toFixed(cfg.priceDecimals)}</strong>
-          </span>
-          <span style={{ color: 'var(--text-muted)' }}>
-            C{' '}
-            <strong
-              style={{
-                color: activeCandle.close >= activeCandle.open ? 'var(--bid-color)' : 'var(--ask-color)',
-              }}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+              {symbol}
+            </span>
+            <span style={{ color: 'var(--text-muted)' }}>
+              O <strong style={{ color: 'var(--text-primary)' }}>{activeCandle.open.toFixed(cfg.priceDecimals)}</strong>
+            </span>
+            <span style={{ color: 'var(--text-muted)' }}>
+              H <strong style={{ color: 'var(--bid-color)' }}>{activeCandle.high.toFixed(cfg.priceDecimals)}</strong>
+            </span>
+            <span style={{ color: 'var(--text-muted)' }}>
+              L <strong style={{ color: 'var(--ask-color)' }}>{activeCandle.low.toFixed(cfg.priceDecimals)}</strong>
+            </span>
+            <span style={{ color: 'var(--text-muted)' }}>
+              C{' '}
+              <strong
+                style={{
+                  color: activeCandle.close >= activeCandle.open ? 'var(--bid-color)' : 'var(--ask-color)',
+                }}
+              >
+                {activeCandle.close.toFixed(cfg.priceDecimals)}
+              </strong>
+            </span>
+            {indicators.ema9 && bundle.ema9[activeAbsIdx] !== null && bundle.ema9[activeAbsIdx] !== undefined && (
+              <span style={{ color: 'var(--accent-cyan)' }}>
+                E9 {(bundle.ema9[activeAbsIdx] as number).toFixed(cfg.priceDecimals)}
+              </span>
+            )}
+            {indicators.vwap && bundle.vwap[activeAbsIdx] !== undefined && (
+              <span style={{ color: 'var(--accent-magenta)' }}>
+                VWAP {bundle.vwap[activeAbsIdx].toFixed(cfg.priceDecimals)}
+              </span>
+            )}
+          </div>
+
+          {/* Bookmap Live Whale & Spoof Telemetry + Viewport Zoom Status */}
+          <div className="flex items-center gap-2 text-[10px]">
+            <span
+              className="px-1.5 py-0.5 rounded font-semibold"
+              style={{ backgroundColor: 'rgba(251, 191, 36, 0.14)', color: '#fbbf24' }}
+              data-testid="bookmap-whale-badge"
             >
-              {activeCandle.close.toFixed(cfg.priceDecimals)}
-            </strong>
-          </span>
-          <span style={{ color: 'var(--text-muted)' }}>
-            V <strong style={{ color: 'var(--text-secondary)' }}>{activeCandle.volume.toFixed(cfg.qtyDecimals)}</strong>
-          </span>
-          {indicators.ema9 && bundle.ema9[activeAbsIdx] !== null && (
-            <span style={{ color: 'var(--accent-cyan)' }}>
-              E9 {(bundle.ema9[activeAbsIdx] as number).toFixed(cfg.priceDecimals)}
+              WALLS {bookmap.whaleWallCount}
             </span>
-          )}
-          {indicators.ema21 && bundle.ema21[activeAbsIdx] !== null && (
-            <span style={{ color: 'var(--accent-amber)' }}>
-              E21 {(bundle.ema21[activeAbsIdx] as number).toFixed(cfg.priceDecimals)}
+            {bookmap.spoofPulls.length > 0 && (
+              <span
+                className="px-1.5 py-0.5 rounded font-semibold"
+                style={{ backgroundColor: 'rgba(244, 63, 94, 0.14)', color: '#fbbf24' }}
+                data-testid="bookmap-spoof-badge"
+              >
+                SPOOF {bookmap.spoofPulls.length}
+              </span>
+            )}
+            <span style={{ color: 'var(--text-muted)' }} data-testid="chart-zoom-status">
+              {clampedViewport.visibleBars}b
+              {clampedViewport.rightOffsetBars > 0 ? ` · -${clampedViewport.rightOffsetBars}b` : ' · LIVE'}
             </span>
-          )}
-          {indicators.vwap && (
-            <span style={{ color: 'var(--accent-magenta)' }}>
-              VWAP {bundle.vwap[activeAbsIdx].toFixed(cfg.priceDecimals)}
-            </span>
-          )}
-          {indicators.rsi && bundle.rsi[activeAbsIdx] !== null && (
-            <span style={{ color: 'var(--accent-cyan)' }}>
-              RSI {(bundle.rsi[activeAbsIdx] as number).toFixed(1)}
-            </span>
-          )}
+            {!isDefaultView && (
+              <button
+                type="button"
+                data-testid="reset-view-inline-btn"
+                onClick={handleResetView}
+                className="px-1.5 py-0.5 rounded border text-[9.5px] font-semibold cursor-pointer hover:brightness-125"
+                style={{
+                  borderColor: 'var(--accent-cyan)',
+                  color: 'var(--accent-cyan)',
+                  backgroundColor: 'var(--bg-canvas)',
+                }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      {/* HiDPI Canvas Host */}
-      <div
-        ref={containerRef}
-        className="relative w-full flex-1 min-h-[320px] sm:min-h-[380px] lg:min-h-[470px] select-none"
-      >
-        <canvas
-          ref={canvasRef}
-          data-testid="quant-chart-canvas"
-          onMouseMove={handleMouseMove}
-          onMouseLeave={() => {
-            setHoverIdx(null);
-            setHoverY(null);
+      {/* Stage Frame: Slim 36px Left Drawing Toolstrip + HiDPI Interactive Canvas */}
+      <div className="relative flex flex-1 min-h-[360px] sm:min-h-[420px] lg:min-h-[495px] min-w-0">
+        {/* Slim 36px Institutional Vertical Drawing Toolbar */}
+        <div
+          className="w-9 shrink-0 border-r flex flex-col items-center py-1.5 gap-1 z-10"
+          style={{
+            borderColor: 'var(--border-hairline)',
+            backgroundColor: 'var(--bg-subtle)',
           }}
-          className="block w-full h-full cursor-crosshair"
-        />
+          aria-label="Chart Drawing Tools"
+        >
+          {drawingTools.map((tool) => {
+            const Icon = tool.icon;
+            const active = activeTool === tool.id;
+            return (
+              <button
+                key={tool.id}
+                type="button"
+                data-testid={`tool-${tool.id}`}
+                title={tool.title}
+                aria-label={tool.title}
+                onClick={() => setActiveTool(tool.id)}
+                className="w-7 h-7 rounded flex items-center justify-center transition-all cursor-pointer"
+                style={{
+                  backgroundColor: active ? 'rgba(34, 211, 238, 0.18)' : 'transparent',
+                  color: active ? '#22d3ee' : 'var(--text-secondary)',
+                  border: active ? '1px solid #22d3ee' : '1px solid transparent',
+                }}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+
+          <div
+            className="w-5 h-px my-0.5"
+            style={{ backgroundColor: 'var(--border-strong)' }}
+          />
+
+          <button
+            type="button"
+            data-testid="chart-reset-view"
+            title="Reset Zoom & Snap to Live Edge (Double-Click Canvas)"
+            aria-label="Reset View"
+            onClick={handleResetView}
+            className="w-7 h-7 rounded flex items-center justify-center transition-all cursor-pointer hover:brightness-125"
+            style={{
+              color: isDefaultView ? 'var(--text-muted)' : 'var(--accent-cyan)',
+              backgroundColor: 'transparent',
+            }}
+          >
+            <ResetViewIcon className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="tool-clear"
+            title={`Clear Drawings (${drawings.length})`}
+            aria-label="Clear Drawings"
+            onClick={() => {
+              setSymbolDrawings(() => []);
+              setPendingAnchor(null);
+            }}
+            className="w-7 h-7 rounded flex items-center justify-center transition-all cursor-pointer hover:brightness-125"
+            style={{
+              color: drawings.length > 0 ? 'var(--ask-color)' : 'var(--text-muted)',
+              backgroundColor: 'transparent',
+            }}
+          >
+            <TrashClearIcon className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* HiDPI Canvas Host */}
+        <div
+          ref={containerRef}
+          className="relative flex-1 min-w-0 select-none overflow-hidden"
+        >
+          <canvas
+            ref={canvasRef}
+            data-testid="quant-chart-canvas"
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={finishDrag}
+            onMouseLeave={() => {
+              finishDrag();
+              setHoverPos(null);
+              setHoveredOrderId(null);
+            }}
+            onDoubleClick={handleResetView}
+            className="block w-full h-full"
+            style={{ cursor: cursorStyle }}
+          />
+
+          {/* Compact Tool Guidance Pill */}
+          {toolHint && (
+            <div
+              data-testid="drawing-tool-hint"
+              className="pointer-events-none absolute top-2 left-2 px-2.5 py-1 rounded text-[10px] font-mono-num font-semibold border"
+              style={{
+                backgroundColor: 'rgba(6, 12, 24, 0.9)',
+                borderColor: '#22d3ee',
+                color: '#22d3ee',
+              }}
+            >
+              {toolHint}
+            </div>
+          )}
+
+          {/* 1-Click Floating "Execute R:R Order" Buttons anchored beside active Risk-Reward Boxes */}
+          {rrOverlayBoxes.map((hb) => (
+            <button
+              key={`exec-${hb.drawingId}`}
+              type="button"
+              data-testid={`execute-rr-btn-${hb.box.side}`}
+              onClick={() => onExecuteRiskReward(hb.box)}
+              className="absolute z-10 px-2 py-1 rounded text-[10px] font-mono-num font-bold shadow-lg border cursor-pointer transition-all hover:brightness-115 active:scale-95"
+              style={{
+                left: `${Math.max(8, hb.executeAnchor.x)}px`,
+                top: `${Math.max(8, hb.executeAnchor.y)}px`,
+                backgroundColor: hb.box.side === 'long' ? '#059669' : '#e11d48',
+                borderColor: hb.box.side === 'long' ? '#34d399' : '#fb7185',
+                color: '#ffffff',
+              }}
+            >
+              Execute R:R {hb.box.side === 'long' ? 'Long' : 'Short'}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
 };
-
-function drawSeriesLine(
-  ctx: CanvasRenderingContext2D,
-  series: (number | null)[],
-  sliceStart: number,
-  count: number,
-  idxToX: (i: number) => number,
-  valToY: (v: number) => number,
-  strokeStyle: string,
-  lineWidth: number,
-  dash?: number[],
-): void {
-  ctx.save();
-  if (dash) ctx.setLineDash(dash);
-  ctx.strokeStyle = strokeStyle;
-  ctx.lineWidth = lineWidth;
-  ctx.beginPath();
-  let started = false;
-  for (let i = 0; i < count; i++) {
-    const val = series[sliceStart + i];
-    if (val === null || !Number.isFinite(val)) {
-      started = false;
-      continue;
-    }
-    const x = idxToX(i);
-    const y = valToY(val);
-    if (!started) {
-      ctx.moveTo(x, y);
-      started = true;
-    } else {
-      ctx.lineTo(x, y);
-    }
-  }
-  ctx.stroke();
-  ctx.restore();
-}

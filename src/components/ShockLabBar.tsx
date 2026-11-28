@@ -1,7 +1,7 @@
 import React from 'react';
 import type { Translations } from '../i18n/translations';
 import type { ShockRegime, ShockType } from '../types/quant';
-import { BoltIcon, RefreshIcon, TrendDownIcon, TrendUpIcon } from './Icons';
+import { BattleArenaIcon, BoltIcon, RefreshIcon, TrendDownIcon, TrendUpIcon } from './Icons';
 
 interface ShockLabBarProps {
   shockRegime: ShockRegime;
@@ -9,6 +9,8 @@ interface ShockLabBarProps {
   spreadBps: number;
   t: Translations;
   onTriggerShock: (shock: ShockType) => void;
+  battleActive: boolean;
+  onToggleBattle: () => void;
 }
 
 export const ShockLabBar: React.FC<ShockLabBarProps> = ({
@@ -17,6 +19,8 @@ export const ShockLabBar: React.FC<ShockLabBarProps> = ({
   spreadBps,
   t,
   onTriggerShock,
+  battleActive,
+  onToggleBattle,
 }) => {
   const regimeColor =
     shockRegime === 'flash-crash'
@@ -132,6 +136,23 @@ export const ShockLabBar: React.FC<ShockLabBarProps> = ({
         >
           <RefreshIcon className="w-3.5 h-3.5" />
           {t.restoreLiquidity}
+        </button>
+
+        <button
+          type="button"
+          data-testid="toggle-battle-btn"
+          onClick={onToggleBattle}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-bold border transition-all cursor-pointer hover:brightness-115"
+          style={{
+            borderColor: battleActive ? '#a78bfa' : '#22d3ee',
+            backgroundColor: battleActive
+              ? 'rgba(167, 139, 250, 0.22)'
+              : 'rgba(34, 211, 238, 0.14)',
+            color: battleActive ? '#e9d5ff' : '#22d3ee',
+          }}
+        >
+          <BattleArenaIcon className="w-3.5 h-3.5" />
+          {battleActive ? 'Bot Battle LIVE' : 'Launch Live Bot Battle'}
         </button>
       </div>
     </div>

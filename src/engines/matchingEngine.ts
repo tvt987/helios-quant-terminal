@@ -1441,7 +1441,7 @@ export function simulateMarketTick(
     timestamp: nowTs,
   };
 
-  const rollNewBar = tickNumber % 6 === 0;
+  const rollNewBar = tickNumber % 2 === 0;
   const updatedCandles = updateLatestCandlePrice(market.candlesByTf, nextPrice, printQty, rollNewBar);
 
   let nextMarket: MarketState = {
@@ -1658,6 +1658,81 @@ export function cancelRestingOrder(
       ...account,
       restingOrders: remaining,
     },
+  };
+}
+
+/**
+ * Real-time price amendment for a resting Limit / Iceberg / Stop-Limit order
+ * (used by direct Chart Canvas vertical order-line dragging).
+ */
+export function modifyRestingOrderPrice(
+  market: MarketState,
+  account: DeskAccountState,
+  orderId: string,
+  newPrice: number,
+  nowTs = Date.now(),
+): { market: MarketState; account: DeskAccountState; updatedOrder?: RestingOrder; filledImmediately: boolean } {
+  const target = account.restingOrders.find(
+    (o) => o.orderId === orderId && o.symbol === market.symbol,
+  );
+  if (!target || (target.status !== 'resting' && target.status !== 'pending-trigger')) {
+    return { market, account, filledImmediately: false };
+  }
+
+  const cfg = MARKETS_BY_SYMBOL[market.symbol];
+  const snappedPrice = roundToTick(Math.max(cfg.tickSize, newPrice), cfg.tickSize);
+  if (Math.abs(snappedPrice - target.price) < cfg.tickSize * 0.25) {
+    return { market, account, updatedOrder: target, filledImmediately: false };
+  }
+
+  // Strip old queue entry from L2 book
+  const cleanedBids = market.book.bids.map((l) => ({
+    ...l,
+    queue: l.queue.filter((q) => q.orderId !== orderId),
+  }));
+  const cleanedAsks = market.book.asks.map((l) => ({
+    ...l,
+    queue: l.queue.filter((q) => q.orderId !== orderId),
+  }));
+  let nextBook = computeBookMetrics(
+    market.symbol,
+    cleanedBids,
+    cleanedAsks,
+    market.book.liquidityHealth,
+  );
+
+  const deltaPrice = snappedPrice - target.price;
+  const amended: RestingOrder = {
+    ...target,
+    price: snappedPrice,
+    triggerPrice:
+      target.type === 'stop-limit' && target.triggerPrice !== undefined
+        ? roundToTick(Math.max(cfg.tickSize, target.triggerPrice + deltaPrice), cfg.tickSize)
+        : target.triggerPrice,
+    timestamp: nowTs,
+  };
+
+  if (amended.status === 'resting') {
+    nextBook = insertRestingUserOrderOnBook(nextBook, amended);
+  }
+
+  const nextMarket: MarketState = {
+    ...market,
+    book: nextBook,
+  };
+  const nextAccount: DeskAccountState = {
+    ...account,
+    restingOrders: account.restingOrders.map((o) => (o.orderId === orderId ? amended : o)),
+  };
+
+  // If the amended limit price now crosses the live market, execute immediately via matching engine
+  const processed = processRestingOrders(nextMarket, nextAccount, nowTs);
+  const stillResting = processed.account.restingOrders.find((o) => o.orderId === orderId);
+  return {
+    market: processed.market,
+    account: processed.account,
+    updatedOrder: stillResting ?? amended,
+    filledImmediately: !stillResting,
   };
 }
 
