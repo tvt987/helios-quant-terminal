@@ -335,12 +335,6 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
     let smoothedHoverY: number | null = null;
     const fpsSampler = createFpsTelemetrySampler(500);
 
-    const unsubReduced = subscribeReducedMotion((reduced) => {
-      reducedMotionRef.current = reduced;
-      dirtyRef.current = true;
-      syncLoop();
-    });
-
     const paintCanvas = (dtSec: number) => {
       const s = renderInputRef.current;
       if (s.candles.length === 0) return;
@@ -497,6 +491,12 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
       }
     };
     syncLoopRef.current = syncLoop;
+
+    const unsubReduced = subscribeReducedMotion((reduced) => {
+      reducedMotionRef.current = reduced;
+      dirtyRef.current = true;
+      syncLoop();
+    });
 
     const io =
       typeof IntersectionObserver !== 'undefined'
