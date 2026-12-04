@@ -44,6 +44,10 @@ import {
   saveDeskSnapshot,
 } from './utils/exportAndPayment';
 import {
+  isEditableKeyboardTarget,
+  resolveStudioShortcutAction,
+} from './utils/studioMotion';
+import {
   CandlestickIcon,
   CpuBacktestIcon,
   GlobeIcon,
@@ -58,12 +62,20 @@ import {
   SunIcon,
   VarVolatilityIcon,
 } from './components/Icons';
-import { OrderBookPanel } from './components/OrderBookPanel';
-import { OrderTicketPanel } from './components/OrderTicketPanel';
-import { PositionsBlotterDock } from './components/PositionsBlotterDock';
-import { QuantChartCanvas } from './components/QuantChartCanvas';
 import { ShockLabBar } from './components/ShockLabBar';
 
+const QuantChartCanvas = React.lazy(() =>
+  import('./components/QuantChartCanvas').then((m) => ({ default: m.QuantChartCanvas })),
+);
+const OrderBookPanel = React.lazy(() =>
+  import('./components/OrderBookPanel').then((m) => ({ default: m.OrderBookPanel })),
+);
+const OrderTicketPanel = React.lazy(() =>
+  import('./components/OrderTicketPanel').then((m) => ({ default: m.OrderTicketPanel })),
+);
+const PositionsBlotterDock = React.lazy(() =>
+  import('./components/PositionsBlotterDock').then((m) => ({ default: m.PositionsBlotterDock })),
+);
 const AlgoBattleHud = React.lazy(() => import('./components/AlgoBattleHud'));
 const AlgoBacktestLab = React.lazy(() => import('./components/AlgoBacktestLab'));
 const OptionsGreeksLab = React.lazy(() => import('./components/OptionsGreeksLab'));
@@ -138,6 +150,8 @@ export const App: React.FC = () => {
   const [isLive, setIsLive] = useState<boolean>(true);
   const [speed, setSpeed] = useState<1 | 3>(1);
   const [licenseOpen, setLicenseOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [resetViewSeq, setResetViewSeq] = useState<number>(0);
 
   const [indicators, setIndicators] = useState<IndicatorToggles>({
     ema9: true,
@@ -228,11 +242,12 @@ export const App: React.FC = () => {
     }
   }, [activeSymbol, timeframe]);
 
-  // Live Institutional Tick Engine (Atomic Lockstep: Markets + Account + Bookmap Heatmap + Live Algo Battle)
+  // Live Institutional Tick Engine (Atomic Lockstep; pauses automatically when tab is hidden)
   useEffect(() => {
     if (!isLive) return;
     const intervalMs = speed === 3 ? 420 : 1250;
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
       const now = Date.now();
       const prevMarkets = marketsRef.current;
       const nextMarkets = { ...prevMarkets };
@@ -284,22 +299,56 @@ export const App: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [isLive, speed]);
 
-  // Command Keyboard Shortcuts (Alt+1/2/3/4/5/6 view switching)
+  // VIP Pro Studio + Institutional Keyboard Shortcuts (1-6 / Alt+1-6 views, Space Live/Pause, R Reset Chart, L EN/VI, ? Legend)
   useEffect(() => {
+    const viewOrder: TerminalView[] = ['desk', 'backtest', 'options', 'router', 'var-vol', 'risk'];
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-      if (e.altKey && e.key === '1') setActiveView('desk');
-      else if (e.altKey && e.key === '2') setActiveView('backtest');
-      else if (e.altKey && e.key === '3') setActiveView('options');
-      else if (e.altKey && e.key === '4') setActiveView('router');
-      else if (e.altKey && e.key === '5') setActiveView('var-vol');
-      else if (e.altKey && e.key === '6') setActiveView('risk');
-      else if (e.key === 'Escape' && licenseOpen) setLicenseOpen(false);
+      if (isEditableKeyboardTarget(e.target)) return;
+
+      // Preserve legacy Alt+1..6 view navigation
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= '1' && e.key <= '6') {
+        const nextView = viewOrder[Number(e.key) - 1];
+        if (nextView) setActiveView(nextView);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (licenseOpen) {
+          setLicenseOpen(false);
+          return;
+        }
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+          return;
+        }
+      }
+
+      const action = resolveStudioShortcutAction(e, {
+        viewCount: viewOrder.length,
+        shortcutsOpen,
+      });
+      if (!action) return;
+
+      if (action.type === 'select-view') {
+        const nextView = viewOrder[action.index];
+        if (nextView) setActiveView(nextView);
+      } else if (action.type === 'toggle-play') {
+        e.preventDefault();
+        setIsLive((prev) => !prev);
+      } else if (action.type === 'reset-view') {
+        setResetViewSeq((prev) => prev + 1);
+      } else if (action.type === 'toggle-lang') {
+        setLocale((prev) => (prev === 'en' ? 'vi' : 'en'));
+      } else if (action.type === 'toggle-shortcuts') {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      } else if (action.type === 'close-shortcuts') {
+        setShortcutsOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [licenseOpen]);
+  }, [licenseOpen, shortcutsOpen]);
 
   const activeMarket = markets[activeSymbol];
   const activeCfg = MARKETS_BY_SYMBOL[activeSymbol];
@@ -751,6 +800,23 @@ export const App: React.FC = () => {
 
           <button
             type="button"
+            data-testid="btn-shortcuts-toggle"
+            aria-expanded={shortcutsOpen}
+            aria-label={locale === 'vi' ? 'Phím tắt terminal (?)' : 'Terminal keyboard shortcuts (?)'}
+            title={locale === 'vi' ? 'Phím tắt (?)' : 'Shortcuts (?)'}
+            onClick={() => setShortcutsOpen((prev) => !prev)}
+            className="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-md border text-[11px] font-mono-num font-bold cursor-pointer transition-colors"
+            style={{
+              borderColor: shortcutsOpen ? 'var(--accent-amber)' : 'var(--border-hairline)',
+              backgroundColor: shortcutsOpen ? 'var(--accent-amber-soft)' : 'var(--bg-elevated)',
+              color: shortcutsOpen ? 'var(--accent-amber)' : 'var(--text-secondary)',
+            }}
+          >
+            ?
+          </button>
+
+          <button
+            type="button"
             data-testid="toggle-theme-btn"
             onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
             className="p-1.5 rounded-md border cursor-pointer"
@@ -931,56 +997,104 @@ export const App: React.FC = () => {
             {/* Core 3-Column Institutional Trading Grid: Wide Bookmap×TV Stage + L2 DOM Ladder + Ticket */}
             <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_285px_290px] xl:grid-cols-[minmax(0,1fr)_315px_315px] gap-2.5 items-stretch">
               <div className="min-w-0 flex flex-col">
-                <QuantChartCanvas
-                  symbol={activeSymbol}
-                  candles={activeMarket.candlesByTf[timeframe]}
-                  book={activeMarket.book}
-                  bookmap={bookmap}
-                  timeframe={timeframe}
-                  onTimeframeChange={setTimeframe}
-                  indicators={indicators}
-                  onToggleIndicator={handleToggleIndicator}
-                  theme={theme}
-                  activePosition={account.positions[activeSymbol]}
-                  restingOrders={activeRestingOrders}
-                  battleMarkers={battle?.active ? battle.markers : []}
-                  onModifyOrderPrice={handleModifyOrderPrice}
-                  onCancelOrder={handleCancelOrder}
-                  onExecuteRiskReward={handleExecuteRiskReward}
-                />
+                <Suspense
+                  fallback={
+                    <div
+                      className="panel-card rounded-lg min-h-[460px] flex items-center justify-center font-mono-num text-xs"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      Initializing Bookmap Canvas Stage...
+                    </div>
+                  }
+                >
+                  <QuantChartCanvas
+                    symbol={activeSymbol}
+                    candles={activeMarket.candlesByTf[timeframe]}
+                    book={activeMarket.book}
+                    bookmap={bookmap}
+                    timeframe={timeframe}
+                    onTimeframeChange={setTimeframe}
+                    indicators={indicators}
+                    onToggleIndicator={handleToggleIndicator}
+                    theme={theme}
+                    isLive={isLive}
+                    resetViewSeq={resetViewSeq}
+                    activePosition={account.positions[activeSymbol]}
+                    restingOrders={activeRestingOrders}
+                    battleMarkers={battle?.active ? battle.markers : []}
+                    onModifyOrderPrice={handleModifyOrderPrice}
+                    onCancelOrder={handleCancelOrder}
+                    onExecuteRiskReward={handleExecuteRiskReward}
+                  />
+                </Suspense>
               </div>
 
               <div className="min-w-0 flex flex-col">
-                <OrderBookPanel
-                  book={activeMarket.book}
-                  tape={activeMarket.tape}
-                  t={t}
-                  onSelectPrice={handleSelectBookPrice}
-                  onInstantLimitOrder={handleInstantLimitOrder}
-                />
+                <Suspense
+                  fallback={
+                    <div
+                      className="panel-card rounded-lg min-h-[380px] flex items-center justify-center font-mono-num text-xs"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      Loading L2 Order Book...
+                    </div>
+                  }
+                >
+                  <OrderBookPanel
+                    book={activeMarket.book}
+                    tape={activeMarket.tape}
+                    t={t}
+                    onSelectPrice={handleSelectBookPrice}
+                    onInstantLimitOrder={handleInstantLimitOrder}
+                  />
+                </Suspense>
               </div>
 
               <div className="min-w-0 flex flex-col">
-                <OrderTicketPanel
-                  market={activeMarket}
-                  risk={risk}
-                  t={t}
-                  quotedPrice={quotedPrice}
-                  onSubmitOrder={(req) => handleSubmitOrder(req)}
-                  lastFeedback={lastFeedback}
-                />
+                <Suspense
+                  fallback={
+                    <div
+                      className="panel-card rounded-lg min-h-[380px] flex items-center justify-center font-mono-num text-xs"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      Loading Order Ticket...
+                    </div>
+                  }
+                >
+                  <OrderTicketPanel
+                    market={activeMarket}
+                    risk={risk}
+                    t={t}
+                    quotedPrice={quotedPrice}
+                    onSubmitOrder={(req) => handleSubmitOrder(req)}
+                    lastFeedback={lastFeedback}
+                  />
+                </Suspense>
               </div>
             </div>
 
             {/* Bottom Institutional Dock: Positions, Resting Orders, Live Fill Blotter & Risk */}
-            <PositionsBlotterDock
-              account={account}
-              risk={risk}
-              t={t}
-              onClosePosition={handleClosePosition}
-              onCancelOrder={handleCancelOrder}
-              onSelectSymbol={setActiveSymbol}
-            />
+            <div className="cv-auto">
+              <Suspense
+                fallback={
+                  <div
+                    className="panel-card rounded-lg p-6 text-center font-mono-num text-xs"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Loading Positions &amp; Fill Blotter...
+                  </div>
+                }
+              >
+                <PositionsBlotterDock
+                  account={account}
+                  risk={risk}
+                  t={t}
+                  onClosePosition={handleClosePosition}
+                  onCancelOrder={handleCancelOrder}
+                  onSelectSymbol={setActiveSymbol}
+                />
+              </Suspense>
+            </div>
           </>
         )}
 
@@ -1089,9 +1203,123 @@ export const App: React.FC = () => {
           HELIOS QUANT TERMINAL v5.0 • Bookmap L2 Liquidity Heatmap, TradingView Pro Drawing, Live Algo Battle Arena, VaR/CVaR &amp; FastAPI Stack • TVT Studio
         </span>
         <span>
-          Simulated Institutional Paper Desk • Zero Custody • Alt+1/2/3/4/5/6 Navigation
+          Simulated Institutional Paper Desk · Zero Custody · Shortcuts: 1-6 / Space / R / L / ?
         </span>
       </footer>
+
+      {/* VIP Pro Terminal Keyboard Shortcut Legend Pill */}
+      {shortcutsOpen && (
+        <div
+          role="dialog"
+          aria-label={locale === 'vi' ? 'Phím tắt Terminal' : 'Terminal Keyboard Shortcuts'}
+          data-testid="studio-shortcut-legend"
+          className="no-print fixed right-4 bottom-12 z-50 w-[min(320px,calc(100vw-2rem))] rounded-lg border p-3.5 shadow-2xl backdrop-blur-md"
+          style={{
+            borderColor: 'var(--border-strong)',
+            backgroundColor: 'var(--bg-surface)',
+          }}
+        >
+          <div
+            className="mb-2 flex items-center justify-between border-b pb-1.5"
+            style={{ borderColor: 'var(--border-hairline)' }}
+          >
+            <span
+              className="font-mono-num text-[10px] font-bold tracking-[0.14em] uppercase"
+              style={{ color: 'var(--accent-amber)' }}
+            >
+              {locale === 'vi' ? 'PHÍM TẮT DESK' : 'DESK SHORTCUTS'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(false)}
+              className="rounded px-1.5 py-0.5 font-mono-num text-[10px] cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              ESC
+            </button>
+          </div>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono-num text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <dt style={{ color: 'var(--text-muted)' }}>
+                {locale === 'vi' ? 'Chuyển Tab' : 'Switch Views'}
+              </dt>
+              <dd
+                className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                1-6
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt style={{ color: 'var(--text-muted)' }}>
+                {locale === 'vi' ? 'Chạy/Dừng' : 'Live/Pause'}
+              </dt>
+              <dd
+                className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                Space
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt style={{ color: 'var(--text-muted)' }}>
+                {locale === 'vi' ? 'Reset biểu đồ' : 'Reset Chart'}
+              </dt>
+              <dd
+                className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                R
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt style={{ color: 'var(--text-muted)' }}>
+                {locale === 'vi' ? 'Ngôn ngữ' : 'Language'}
+              </dt>
+              <dd
+                className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                L
+              </dd>
+            </div>
+            <div
+              className="col-span-2 flex items-center justify-between gap-2 border-t pt-1.5"
+              style={{ borderColor: 'var(--border-hairline)' }}
+            >
+              <dt style={{ color: 'var(--text-muted)' }}>
+                {locale === 'vi' ? 'Ẩn/Hiện bảng phím tắt' : 'Toggle shortcuts'}
+              </dt>
+              <dd
+                className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                ?
+              </dd>
+            </div>
+          </dl>
+        </div>
+      )}
 
       {/* Live MBBank VietQR Institutional License Modal (Lazy-Loaded) */}
       {licenseOpen && (

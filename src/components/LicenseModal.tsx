@@ -222,6 +222,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                 data-testid="mbbank-vietqr-img"
                 className="w-full h-auto block rounded"
                 loading="eager"
+                decoding="async"
               />
             </div>
             <div className="font-mono-num text-sm font-bold" style={{ color: 'var(--bid-color)' }}>

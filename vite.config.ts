@@ -29,6 +29,9 @@ export default defineConfig({
           if (id.includes('/src/i18n/translations')) {
             return 'i18n-locale';
           }
+          if (id.includes('/src/components/Icons') || id.includes('\\src\\components\\Icons')) {
+            return 'ui-icons';
+          }
           return undefined;
         },
       },

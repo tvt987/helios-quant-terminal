@@ -43,6 +43,15 @@ import {
   type OrderHitbox,
   type RiskRewardHitbox,
 } from './chartRenderer';
+import {
+  clampFrameDelta,
+  createFpsTelemetrySampler,
+  formatFpsTelemetry,
+  frameDamping,
+  shouldRunRafLoop,
+  subscribeReducedMotion,
+  type FpsTelemetrySample,
+} from '../utils/studioMotion';
 
 interface QuantChartCanvasProps {
   symbol: MarketSymbol;
@@ -54,6 +63,8 @@ interface QuantChartCanvasProps {
   indicators: IndicatorToggles;
   onToggleIndicator: (key: keyof IndicatorToggles) => void;
   theme: ThemeMode;
+  isLive?: boolean;
+  resetViewSeq?: number;
   activePosition?: Position;
   restingOrders: RestingOrder[];
   battleMarkers: BattleExecutionMarker[];
@@ -77,6 +88,8 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
   indicators,
   onToggleIndicator,
   theme,
+  isLive = true,
+  resetViewSeq = 0,
   activePosition,
   restingOrders,
   battleMarkers,
@@ -88,6 +101,11 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [size, setSize] = useState({ width: 700, height: 470 });
+  const [fpsTelemetry, setFpsTelemetry] = useState<FpsTelemetrySample>({
+    fps: 60,
+    frameMs: 16.7,
+    paused: !isLive,
+  });
   const [layers, setLayers] = useState<ChartLayerToggles>({
     heatmap: true,
     bubbles: true,
@@ -148,6 +166,12 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
   const handleResetView = useCallback(() => {
     setViewport({ visibleBars: DEFAULT_VISIBLE_BARS, rightOffsetBars: 0 });
   }, []);
+
+  useEffect(() => {
+    if (resetViewSeq > 0) {
+      handleResetView();
+    }
+  }, [resetViewSeq, handleResetView]);
 
   // ResizeObserver for crisp HiDPI canvas sizing
   useEffect(() => {
@@ -212,62 +236,69 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
     return null;
   }, [pendingAnchor, hoverPos, activeTool, cfg.tickSize]);
 
-  // Primary HiDPI Render Effect
+  // Reactive render snapshot ref so 60Hz/120Hz rAF renders cleanly without tearing down listeners
+  const renderInputRef = useRef({
+    size,
+    theme,
+    cfg,
+    candles,
+    startIdx,
+    endIdx,
+    bundle,
+    indicators,
+    layers,
+    bookmap,
+    book,
+    activePosition,
+    restingOrders,
+    drawings,
+    draftDrawing,
+    battleMarkers,
+    hoverPos,
+    dragState,
+    hoveredOrderId,
+    isLive,
+  });
+  renderInputRef.current = {
+    size,
+    theme,
+    cfg,
+    candles,
+    startIdx,
+    endIdx,
+    bundle,
+    indicators,
+    layers,
+    bookmap,
+    book,
+    activePosition,
+    restingOrders,
+    drawings,
+    draftDrawing,
+    battleMarkers,
+    hoverPos,
+    dragState,
+    hoveredOrderId,
+    isLive,
+  };
+
+  const dirtyRef = useRef(true);
+  const isLiveRef = useRef(isLive);
+  const reducedMotionRef = useRef(false);
+  const syncLoopRef = useRef<() => void>(() => {});
+  const drawNowRef = useRef<() => void>(() => {});
+
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || candles.length === 0) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    isLiveRef.current = isLive;
+    dirtyRef.current = true;
+    syncLoopRef.current();
+  }, [isLive]);
 
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.floor(size.width * dpr);
-    canvas.height = Math.floor(size.height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const out = renderQuantChart({
-      ctx,
-      width: size.width,
-      height: size.height,
-      theme,
-      cfg,
-      candles,
-      startIdx,
-      endIdx,
-      bundle,
-      indicators,
-      layers,
-      bookmap,
-      book,
-      activePosition,
-      restingOrders,
-      drawings,
-      draftDrawing,
-      battleMarkers,
-      hoverPos,
-      draggingOrder:
-        dragState?.kind === 'order'
-          ? { orderId: dragState.orderId, previewPrice: dragState.previewPrice }
-          : null,
-      hoveredOrderId,
-    });
-
-    geometryRef.current = out.geometry;
-    orderHitboxesRef.current = out.orderHitboxes;
-    rrHitboxesRef.current = out.rrHitboxes;
-    setRrOverlayBoxes((prev) => {
-      if (
-        prev.length === out.rrHitboxes.length &&
-        prev.every(
-          (p, i) =>
-            p.drawingId === out.rrHitboxes[i].drawingId &&
-            Math.abs(p.executeAnchor.x - out.rrHitboxes[i].executeAnchor.x) < 1 &&
-            Math.abs(p.executeAnchor.y - out.rrHitboxes[i].executeAnchor.y) < 1,
-        )
-      ) {
-        return prev;
-      }
-      return out.rrHitboxes;
-    });
+  useEffect(() => {
+    dirtyRef.current = true;
+    if (!isLiveRef.current || reducedMotionRef.current) {
+      drawNowRef.current();
+    }
   }, [
     candles,
     startIdx,
@@ -289,6 +320,213 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
     theme,
     cfg,
   ]);
+
+  // Primary HiDPI 60FPS / 120Hz Canvas rAF Lifecycle with visibilitychange + IntersectionObserver pause
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    let rafId = 0;
+    let isDisposed = false;
+    let isVisible = true;
+    let lastTime = performance.now();
+    let smoothedHoverX: number | null = null;
+    let smoothedHoverY: number | null = null;
+    const fpsSampler = createFpsTelemetrySampler(500);
+
+    const unsubReduced = subscribeReducedMotion((reduced) => {
+      reducedMotionRef.current = reduced;
+      dirtyRef.current = true;
+      syncLoop();
+    });
+
+    const paintCanvas = (dtSec: number) => {
+      const s = renderInputRef.current;
+      if (s.candles.length === 0) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const targetW = Math.floor(s.size.width * dpr);
+      const targetH = Math.floor(s.size.height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      let effectiveHover = s.hoverPos;
+      if (s.hoverPos && dtSec > 0 && !reducedMotionRef.current) {
+        const alpha = frameDamping(24, dtSec);
+        smoothedHoverX =
+          smoothedHoverX === null
+            ? s.hoverPos.x
+            : smoothedHoverX + (s.hoverPos.x - smoothedHoverX) * alpha;
+        smoothedHoverY =
+          smoothedHoverY === null
+            ? s.hoverPos.y
+            : smoothedHoverY + (s.hoverPos.y - smoothedHoverY) * alpha;
+        effectiveHover = {
+          x: smoothedHoverX,
+          y: smoothedHoverY,
+          localIdx: s.hoverPos.localIdx,
+        };
+      } else if (!s.hoverPos) {
+        smoothedHoverX = null;
+        smoothedHoverY = null;
+      }
+
+      const out = renderQuantChart({
+        ctx,
+        width: s.size.width,
+        height: s.size.height,
+        theme: s.theme,
+        cfg: s.cfg,
+        candles: s.candles,
+        startIdx: s.startIdx,
+        endIdx: s.endIdx,
+        bundle: s.bundle,
+        indicators: s.indicators,
+        layers: s.layers,
+        bookmap: s.bookmap,
+        book: s.book,
+        activePosition: s.activePosition,
+        restingOrders: s.restingOrders,
+        drawings: s.drawings,
+        draftDrawing: s.draftDrawing,
+        battleMarkers: s.battleMarkers,
+        hoverPos: effectiveHover,
+        draggingOrder:
+          s.dragState?.kind === 'order'
+            ? { orderId: s.dragState.orderId, previewPrice: s.dragState.previewPrice }
+            : null,
+        hoveredOrderId: s.hoveredOrderId,
+      });
+
+      geometryRef.current = out.geometry;
+      orderHitboxesRef.current = out.orderHitboxes;
+      rrHitboxesRef.current = out.rrHitboxes;
+      dirtyRef.current = false;
+      setRrOverlayBoxes((prev) => {
+        if (
+          prev.length === out.rrHitboxes.length &&
+          prev.every(
+            (p, i) =>
+              p.drawingId === out.rrHitboxes[i].drawingId &&
+              Math.abs(p.executeAnchor.x - out.rrHitboxes[i].executeAnchor.x) < 1 &&
+              Math.abs(p.executeAnchor.y - out.rrHitboxes[i].executeAnchor.y) < 1,
+          )
+        ) {
+          return prev;
+        }
+        return out.rrHitboxes;
+      });
+    };
+
+    drawNowRef.current = () => {
+      if (!isDisposed) {
+        paintCanvas(0);
+      }
+    };
+
+    const animate = (nowMs: number) => {
+      rafId = 0;
+      if (
+        isDisposed ||
+        !shouldRunRafLoop({
+          isVisible,
+          isDocumentHidden: document.hidden,
+          isPaused: !isLiveRef.current,
+        })
+      ) {
+        fpsSampler.reset();
+        setFpsTelemetry({ fps: 0, frameMs: 0, paused: true });
+        return;
+      }
+
+      const dtSec = clampFrameDelta(nowMs, lastTime, 0.05);
+      lastTime = nowMs;
+
+      if (!reducedMotionRef.current || dirtyRef.current) {
+        paintCanvas(dtSec);
+      }
+
+      const sample = fpsSampler.record(nowMs);
+      if (sample) {
+        setFpsTelemetry(sample);
+      }
+
+      if (
+        !isDisposed &&
+        shouldRunRafLoop({
+          isVisible,
+          isDocumentHidden: document.hidden,
+          isPaused: !isLiveRef.current,
+        })
+      ) {
+        rafId = window.requestAnimationFrame(animate);
+      }
+    };
+
+    const syncLoop = () => {
+      if (isDisposed) return;
+      if (
+        shouldRunRafLoop({
+          isVisible,
+          isDocumentHidden: document.hidden,
+          isPaused: !isLiveRef.current,
+        })
+      ) {
+        if (rafId === 0) {
+          lastTime = performance.now();
+          fpsSampler.reset();
+          paintCanvas(0);
+          rafId = window.requestAnimationFrame(animate);
+        }
+      } else {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        fpsSampler.reset();
+        setFpsTelemetry({ fps: 0, frameMs: 0, paused: true });
+        if (isVisible && !document.hidden) {
+          paintCanvas(0);
+        }
+      }
+    };
+    syncLoopRef.current = syncLoop;
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries[0]?.isIntersecting ?? true;
+              syncLoop();
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    io?.observe(container);
+
+    const onVisibilityChange = () => {
+      syncLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    syncLoop();
+
+    return () => {
+      isDisposed = true;
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      io?.disconnect();
+      unsubReduced();
+    };
+  }, []);
 
   // Hit-testing helpers
   const hitTestCancelOrder = (x: number, y: number): OrderHitbox | null => {
@@ -668,8 +906,26 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
             )}
           </div>
 
-          {/* Bookmap Live Whale & Spoof Telemetry + Viewport Zoom Status */}
-          <div className="flex items-center gap-2 text-[10px]">
+          {/* Bookmap Live Whale & Spoof Telemetry + Live FPS Pill + Viewport Zoom Status */}
+          <div className="flex flex-wrap items-center gap-2 text-[10px]">
+            <span
+              data-testid="stage-fps-pill"
+              className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border font-semibold"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                backgroundColor: 'var(--bg-canvas)',
+                color: fpsTelemetry.paused ? 'var(--text-muted)' : 'var(--bid-color)',
+              }}
+              title="Live Canvas frame telemetry"
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full"
+                style={{
+                  backgroundColor: fpsTelemetry.paused ? 'var(--text-muted)' : 'var(--bid-color)',
+                }}
+              />
+              {formatFpsTelemetry(fpsTelemetry)}
+            </span>
             <span
               className="px-1.5 py-0.5 rounded font-semibold"
               style={{ backgroundColor: 'rgba(251, 191, 36, 0.14)', color: '#fbbf24' }}
