@@ -1,0 +1,246 @@
+{
+  "version": "1.0.0",
+  "project": "helios-quant-terminal",
+  "tolerances": {
+    "fifo_qty": 1e-8,
+    "vwap_and_slippage": 1e-6,
+    "ofi_pct": 1e-6,
+    "black_scholes_greeks": 1e-6,
+    "put_call_parity": 1e-8
+  },
+  "fifo_l2_matching": [
+    {
+      "id": "fifo-ask-same-price-queue",
+      "symbol": "BTC/USDT",
+      "resting_bids": [
+        { "order_id": "BID-MM-1", "price": 94950.0, "qty": 3.0 }
+      ],
+      "resting_asks": [
+        { "order_id": "ASK-FIRST", "price": 95000.0, "qty": 2.0 },
+        { "order_id": "ASK-SECOND", "price": 95000.0, "qty": 3.0 },
+        { "order_id": "ASK-L2", "price": 95050.0, "qty": 4.0 }
+      ],
+      "order": {
+        "side": "buy",
+        "order_type": "limit",
+        "qty": 2.5,
+        "price": 95000.0,
+        "client_order_id": "CLI-BUY-1"
+      },
+      "expected": {
+        "status": "filled",
+        "filled_qty": 2.5,
+        "remaining_qty": 0.0,
+        "vwap_price": 95000.0,
+        "fills": [
+          { "maker_order_id": "ASK-FIRST", "price": 95000.0, "qty": 2.0 },
+          { "maker_order_id": "ASK-SECOND", "price": 95000.0, "qty": 0.5 }
+        ],
+        "post_asks": [
+          { "price": 95000.0, "qty": 2.5, "cumulative_qty": 2.5, "order_count": 1, "head_order_id": "ASK-SECOND" },
+          { "price": 95050.0, "qty": 4.0, "cumulative_qty": 6.5, "order_count": 1, "head_order_id": "ASK-L2" }
+        ]
+      }
+    },
+    {
+      "id": "fifo-partial-limit-rests-remainder",
+      "symbol": "XAU/USD",
+      "resting_bids": [
+        { "order_id": "BID-BASE", "price": 2683.0, "qty": 5.0 }
+      ],
+      "resting_asks": [
+        { "order_id": "ASK-L1", "price": 2685.0, "qty": 3.0 },
+        { "order_id": "ASK-L2", "price": 2687.0, "qty": 10.0 }
+      ],
+      "order": {
+        "side": "buy",
+        "order_type": "limit",
+        "qty": 8.0,
+        "price": 2685.5,
+        "client_order_id": "CLI-PARTIAL-XAU"
+      },
+      "expected": {
+        "status": "partial-resting",
+        "filled_qty": 3.0,
+        "remaining_qty": 5.0,
+        "vwap_price": 2685.0,
+        "fills": [
+          { "maker_order_id": "ASK-L1", "price": 2685.0, "qty": 3.0 }
+        ],
+        "post_bids": [
+          { "price": 2685.5, "qty": 5.0, "cumulative_qty": 5.0, "order_count": 1, "head_order_id": "CLI-PARTIAL-XAU" },
+          { "price": 2683.0, "qty": 5.0, "cumulative_qty": 10.0, "order_count": 1, "head_order_id": "BID-BASE" }
+        ]
+      }
+    }
+  ],
+  "vwap_and_slippage": [
+    {
+      "id": "btc-market-buy-sweep-3lvl",
+      "symbol": "BTC/USDT",
+      "side": "buy",
+      "best_bid": 94950.0,
+      "best_ask": 95000.0,
+      "mid_price": 94975.0,
+      "fills": [
+        { "price": 95000.0, "qty": 1.0 },
+        { "price": 95050.0, "qty": 1.0 },
+        { "price": 95100.0, "qty": 2.0 }
+      ],
+      "expected_vwap": 95062.5,
+      "expected_signed_mid_slippage_bps": 9.21295077652,
+      "expected_adverse_bbo_slippage_bps": 6.578947368421
+    },
+    {
+      "id": "vn30-market-sell-sweep-2lvl",
+      "symbol": "VN30F1M",
+      "side": "sell",
+      "best_bid": 1342.0,
+      "best_ask": 1343.0,
+      "mid_price": 1342.5,
+      "fills": [
+        { "price": 1342.0, "qty": 10.0 },
+        { "price": 1340.0, "qty": 10.0 }
+      ],
+      "expected_vwap": 1341.0,
+      "expected_signed_mid_slippage_bps": -11.173184357542,
+      "expected_adverse_bbo_slippage_bps": 7.451564828614
+    }
+  ],
+  "depth_weighted_ofi": [
+    {
+      "id": "ofi-pure-bid-bound-plus-100",
+      "top_n": 5,
+      "bid_notionals": [500000.0, 350000.0, 200000.0],
+      "ask_notionals": [0.0, 0.0, 0.0],
+      "expected_ofi_pct": 100.0
+    },
+    {
+      "id": "ofi-pure-ask-bound-minus-100",
+      "top_n": 5,
+      "bid_notionals": [0.0, 0.0],
+      "ask_notionals": [400000.0, 250000.0],
+      "expected_ofi_pct": -100.0
+    },
+    {
+      "id": "ofi-symmetric-equilibrium-zero",
+      "top_n": 4,
+      "bid_notionals": [200000.0, 150000.0, 100000.0, 80000.0],
+      "ask_notionals": [200000.0, 150000.0, 100000.0, 80000.0],
+      "expected_ofi_pct": 0.0
+    },
+    {
+      "id": "ofi-bid-dominant-3lvl",
+      "top_n": 3,
+      "bid_notionals": [270000.0, 135000.0, 170000.0],
+      "ask_notionals": [90000.0, 135000.0, 85000.0],
+      "expected_ofi_pct": 32.394366197183
+    }
+  ],
+  "black_scholes_greeks": [
+    {
+      "id": "bsm-textbook-atm-1yr",
+      "spot": 100.0,
+      "strike": 100.0,
+      "dte_days": 365,
+      "volatility": 0.20,
+      "risk_free_rate": 0.05,
+      "dividend_yield": 0.0,
+      "expected": {
+        "call_price": 10.4505756193,
+        "put_price": 5.5735180694,
+        "call_delta": 0.6368305905,
+        "put_delta": -0.3631694095,
+        "gamma": 0.0187620173,
+        "vega": 0.3752403469,
+        "call_theta": -0.0175726785,
+        "put_theta": -0.0045421384,
+        "call_rho": 0.5323248343,
+        "put_rho": -0.4189045902,
+        "parity_rhs": 4.8770575499
+      }
+    },
+    {
+      "id": "bsm-btc-30d-otm-call",
+      "spot": 94850.0,
+      "strike": 96000.0,
+      "dte_days": 30,
+      "volatility": 0.48,
+      "risk_free_rate": 0.045,
+      "dividend_yield": 0.0,
+      "expected": {
+        "call_price": 4836.7171621785,
+        "put_price": 5632.3044937424,
+        "call_delta": 0.5032342379,
+        "put_delta": -0.4967657621,
+        "gamma": 0.0000305635,
+        "vega": 108.4794124421,
+        "call_theta": -92.0719608134,
+        "put_theta": -80.2800390876,
+        "call_rho": 35.2562057313,
+        "put_rho": -43.3566057741,
+        "parity_rhs": -795.5873315639
+      }
+    },
+    {
+      "id": "bsm-vn30-60d-with-dividend-yield",
+      "spot": 1342.5,
+      "strike": 1300.0,
+      "dte_days": 60,
+      "volatility": 0.24,
+      "risk_free_rate": 0.04,
+      "dividend_yield": 0.02,
+      "expected": {
+        "call_price": 77.6730848464,
+        "put_price": 31.0596321601,
+        "call_delta": 0.6580437702,
+        "put_delta": -0.3386739571,
+        "gamma": 0.0027950014,
+        "vega": 1.9873769117,
+        "call_theta": -0.4373700449,
+        "put_theta": -0.3691581740,
+        "call_rho": 1.3245216601,
+        "put_rho": -0.7984593198,
+        "parity_rhs": 46.6134526863
+      }
+    }
+  ],
+  "validation_422": [
+    {
+      "id": "invalid-strike-zero",
+      "endpoint": "/api/v1/options/greeks",
+      "payload": { "spot": 100.0, "strike": 0.0, "dte_days": 30, "volatility": 0.45 },
+      "expected_status": 422
+    },
+    {
+      "id": "invalid-strike-negative",
+      "endpoint": "/api/v1/options/greeks",
+      "payload": { "spot": 100.0, "strike": -50.0, "dte_days": 30, "volatility": 0.45 },
+      "expected_status": 422
+    },
+    {
+      "id": "invalid-negative-volatility",
+      "endpoint": "/api/v1/options/greeks",
+      "payload": { "spot": 100.0, "strike": 100.0, "dte_days": 30, "volatility": -0.25 },
+      "expected_status": 422
+    },
+    {
+      "id": "invalid-order-qty-zero",
+      "endpoint": "/api/v1/orderbook/match",
+      "payload": { "symbol": "BTC/USDT", "side": "buy", "order_type": "market", "qty": 0.0 },
+      "expected_status": 422
+    },
+    {
+      "id": "invalid-order-qty-negative",
+      "endpoint": "/api/v1/orderbook/match",
+      "payload": { "symbol": "BTC/USDT", "side": "sell", "order_type": "market", "qty": -3.5 },
+      "expected_status": 422
+    },
+    {
+      "id": "invalid-limit-missing-price",
+      "endpoint": "/api/v1/orderbook/match",
+      "payload": { "symbol": "BTC/USDT", "side": "buy", "order_type": "limit", "qty": 1.0 },
+      "expected_status": 422
+    }
+  ]
+}

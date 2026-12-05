@@ -2,25 +2,25 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-canvas: #06080d;
-  --bg-surface: #0b1019;
-  --bg-elevated: #111827;
-  --bg-subtle: #0e1420;
-  --bg-hover: #172033;
-  --border-hairline: #1c2638;
-  --border-strong: #2a3954;
+  --bg-canvas: #070b14;
+  --bg-surface: #0b111e;
+  --bg-elevated: #111a2d;
+  --bg-subtle: #0d1525;
+  --bg-hover: #17233b;
+  --border-hairline: #1c2942;
+  --border-strong: #2b3f63;
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
-  --bid-color: #10b981;
-  --bid-soft: rgba(16, 185, 129, 0.14);
-  --bid-bar: rgba(16, 185, 129, 0.22);
-  --ask-color: #f43f5e;
-  --ask-soft: rgba(244, 63, 94, 0.14);
-  --ask-bar: rgba(244, 63, 94, 0.22);
+  --bid-color: #00e5a3;
+  --bid-soft: rgba(0, 229, 163, 0.14);
+  --bid-bar: rgba(0, 229, 163, 0.22);
+  --ask-color: #ff4d6d;
+  --ask-soft: rgba(255, 77, 109, 0.14);
+  --ask-bar: rgba(255, 77, 109, 0.22);
   --accent-amber: #f59e0b;
-  --accent-amber-soft: rgba(245, 158, 11, 0.14);
-  --accent-cyan: #22d3ee;
+  --accent-amber-soft: rgba(245, 158, 11, 0.15);
+  --accent-cyan: #38bdf8;
   --accent-indigo: #818cf8;
   --accent-magenta: #e879f9;
   --chart-grid: rgba(148, 163, 184, 0.08);
@@ -31,31 +31,31 @@
 }
 
 [data-theme="light"] {
-  --bg-canvas: #eef2f7;
+  --bg-canvas: #f3f5fa;
   --bg-surface: #ffffff;
-  --bg-elevated: #f8fafc;
-  --bg-subtle: #f1f5f9;
+  --bg-elevated: #eef2f8;
+  --bg-subtle: #f7f9fc;
   --bg-hover: #e2e8f0;
-  --border-hairline: #d4dde9;
-  --border-strong: #b4c2d4;
+  --border-hairline: #d3dce8;
+  --border-strong: #9fb0c7;
   --text-primary: #0f172a;
-  --text-secondary: #475569;
+  --text-secondary: #334155;
   --text-muted: #64748b;
-  --bid-color: #059669;
-  --bid-soft: rgba(5, 150, 105, 0.12);
-  --bid-bar: rgba(5, 150, 105, 0.18);
-  --ask-color: #e11d48;
-  --ask-soft: rgba(225, 29, 72, 0.12);
-  --ask-bar: rgba(225, 29, 72, 0.18);
-  --accent-amber: #d97706;
-  --accent-amber-soft: rgba(217, 119, 6, 0.12);
-  --accent-cyan: #0891b2;
-  --accent-indigo: #4f46e5;
-  --accent-magenta: #c026d3;
+  --bid-color: #047857;
+  --bid-soft: rgba(4, 120, 87, 0.12);
+  --bid-bar: rgba(4, 120, 87, 0.18);
+  --ask-color: #be123c;
+  --ask-soft: rgba(190, 18, 60, 0.12);
+  --ask-bar: rgba(190, 18, 60, 0.18);
+  --accent-amber: #b45309;
+  --accent-amber-soft: rgba(180, 83, 9, 0.12);
+  --accent-cyan: #0369a1;
+  --accent-indigo: #4338ca;
+  --accent-magenta: #a21caf;
   --chart-grid: rgba(15, 23, 42, 0.07);
   --chart-axis: #475569;
   --chart-crosshair: rgba(15, 23, 42, 0.35);
-  --shadow-panel: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-panel: 0 1px 3px rgba(15, 23, 42, 0.07);
 }
 
 *,
@@ -64,17 +64,24 @@
   box-sizing: border-box;
 }
 
-html,
+/* Rule 12: Strictly overflow-x: clip only; ZERO dual overflow-x: hidden, ZERO overscroll-behavior: contain, ZERO global smooth scroll */
+html {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   padding: 0;
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
+  overflow-x: clip;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -86,18 +93,13 @@ a,
   transition-timing-function: var(--ease-studio);
 }
 
-.cv-auto {
-  content-visibility: auto;
-  contain-intrinsic-size: 1px 380px;
-}
-
 .font-mono-num {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
 
 .font-display {
-  font-family: 'Space Grotesk', 'Inter', sans-serif;
+  font-family: 'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 .panel-card {
@@ -125,7 +127,6 @@ a,
   border-radius: 3px;
 }
 
-/* Subtle institutional pulse for live engine heartbeat */
 @keyframes pulse-dot {
   0%, 100% {
     opacity: 1;
@@ -141,7 +142,6 @@ a,
   animation: pulse-dot 1.8s ease-in-out infinite;
 }
 
-/* Printable A4 Quant Tear-Sheet Layout */
 @media print {
   @page {
     size: A4 portrait;
@@ -167,10 +167,6 @@ a,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-
   .live-dot {
     animation: none !important;
   }

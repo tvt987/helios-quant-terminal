@@ -61,6 +61,7 @@ export function calculateBlackScholes(input: BlackScholesInput): OptionGreeks {
   const T = Math.max(0, input.dteDays) / 365;
   const sigma = Math.max(1e-4, input.volatility);
   const r = input.riskFreeRate;
+  const q = Math.max(0, input.dividendYield ?? 0);
 
   const intrinsicCall = Math.max(0, S - K);
   const intrinsicPut = Math.max(0, K - S);
@@ -89,32 +90,33 @@ export function calculateBlackScholes(input: BlackScholesInput): OptionGreeks {
 
   const sqrtT = Math.sqrt(T);
   const sigmaSqrtT = sigma * sqrtT;
-  const d1 = (Math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / sigmaSqrtT;
+  const d1 = (Math.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / sigmaSqrtT;
   const d2 = d1 - sigmaSqrtT;
 
   const disc = Math.exp(-r * T);
+  const discQ = Math.exp(-q * T);
   const nd1 = normalCdf(d1);
   const nd2 = normalCdf(d2);
   const nNegD1 = normalCdf(-d1);
   const nNegD2 = normalCdf(-d2);
   const pdfD1 = normalPdf(d1);
 
-  const callPrice = Math.max(0, S * nd1 - K * disc * nd2);
-  const putPrice = Math.max(0, K * disc * nNegD2 - S * nNegD1);
+  const callPrice = Math.max(0, S * discQ * nd1 - K * disc * nd2);
+  const putPrice = Math.max(0, K * disc * nNegD2 - S * discQ * nNegD1);
 
-  const callDelta = nd1;
-  const putDelta = nd1 - 1;
-  const gamma = pdfD1 / (S * sigmaSqrtT);
-  const vega = (S * pdfD1 * sqrtT) / 100; // per +1% IV move
+  const callDelta = discQ * nd1;
+  const putDelta = discQ * (nd1 - 1);
+  const gamma = (discQ * pdfD1) / (S * sigmaSqrtT);
+  const vega = (S * discQ * pdfD1 * sqrtT) / 100; // per +1% IV move
 
-  const commonThetaTerm = -(S * pdfD1 * sigma) / (2 * sqrtT);
-  const callTheta = (commonThetaTerm - r * K * disc * nd2) / 365;
-  const putTheta = (commonThetaTerm + r * K * disc * nNegD2) / 365;
+  const commonThetaTerm = -(S * discQ * pdfD1 * sigma) / (2 * sqrtT);
+  const callTheta = (commonThetaTerm - r * K * disc * nd2 + q * S * discQ * nd1) / 365;
+  const putTheta = (commonThetaTerm + r * K * disc * nNegD2 - q * S * discQ * nNegD1) / 365;
 
   const callRho = (K * T * disc * nd2) / 100;
   const putRho = -(K * T * disc * nNegD2) / 100;
 
-  const parityExpected = S - K * disc;
+  const parityExpected = S * discQ - K * disc;
   const putCallParityResidual = Math.abs(callPrice - putPrice - parityExpected);
 
   return {

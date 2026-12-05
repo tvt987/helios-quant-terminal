@@ -430,6 +430,7 @@ export interface BlackScholesInput {
   dteDays: number;
   volatility: number; // annualized decimal e.g. 0.45 for 45%
   riskFreeRate: number; // annualized decimal e.g. 0.045 for 4.5%
+  dividendYield?: number; // optional continuous dividend yield q (default 0)
 }
 
 export interface OptionGreeks {

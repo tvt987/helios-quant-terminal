@@ -488,7 +488,10 @@ class FIFOOrderBook:
             requested_qty = req.qty
 
         limit_px = round_to_tick(req.price, cfg.tick_size) if req.price is not None else None
-        ref_price = self.best_ask() if req.side == "buy" else self.best_bid()
+        pre_bb = self.best_bid()
+        pre_ba = self.best_ask()
+        pre_mid = (pre_bb + pre_ba) / 2.0
+        ref_price = pre_ba if req.side == "buy" else pre_bb
 
         opposite_book = self.asks if req.side == "buy" else self.bids
         sorted_opp_prices = (
@@ -562,6 +565,7 @@ class FIFOOrderBook:
 
         if total_filled > eps:
             vwap_price = total_notional / total_filled
+            signed_mid_slip_bps = ((vwap_price - pre_mid) / pre_mid) * 10_000.0 if pre_mid > 0 else 0.0
             if ref_price > 0:
                 if req.side == "buy":
                     slippage_bps = max(0.0, ((vwap_price - ref_price) / ref_price) * 10_000.0)
@@ -572,6 +576,7 @@ class FIFOOrderBook:
         else:
             vwap_price = limit_px if limit_px is not None else ref_price
             slippage_bps = 0.0
+            signed_mid_slip_bps = 0.0
 
         if remaining <= eps:
             status = "filled"
@@ -591,9 +596,10 @@ class FIFOOrderBook:
             requested_qty=round(requested_qty, max(4, cfg.qty_decimals + 2)),
             filled_qty=round(total_filled, max(4, cfg.qty_decimals + 2)),
             remaining_qty=round(max(0.0, remaining), max(4, cfg.qty_decimals + 2)),
-            vwap_price=round(vwap_price, cfg.price_decimals + 3),
+            vwap_price=round(vwap_price, 8),
             reference_price=round(ref_price, cfg.price_decimals + 2),
-            slippage_bps=round(slippage_bps, 4),
+            slippage_bps=round(slippage_bps, 6),
+            signed_mid_slippage_bps=round(signed_mid_slip_bps, 6),
             total_fee_usd=round(total_fee, 4),
             fills=fills,
             book_snapshot=self.snapshot(),

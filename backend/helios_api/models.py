@@ -143,6 +143,7 @@ class OrderMatchResponse(BaseModel):
     vwap_price: float
     reference_price: float
     slippage_bps: float
+    signed_mid_slippage_bps: float = 0.0
     total_fee_usd: float
     fills: list[FillItem]
     book_snapshot: OrderBookSnapshot
@@ -278,6 +279,12 @@ class OptionsGreeksRequest(BaseModel):
         ge=-0.05,
         le=0.25,
         description="Annualized continuous risk-free interest rate",
+    )
+    dividend_yield: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=0.25,
+        description="Annualized continuous dividend / convenience yield q",
     )
     strategy: OptionStrategyId = "long-call"
     contracts: float = Field(default=1.0, gt=0, le=1000.0)

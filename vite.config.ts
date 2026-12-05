@@ -9,7 +9,10 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks(id) {
+        manualChunks(rawId) {
+          // Rule 5: Normalize Windows backslashes so Rollup chunking works identically on Windows & Linux CI
+          const id = rawId.split('\\').join('/');
+
           if (
             id.includes('node_modules/react/') ||
             id.includes('node_modules/react-dom/') ||
@@ -17,21 +20,46 @@ export default defineConfig({
           ) {
             return 'vendor-react';
           }
+
+          // Group ALL deferred below-the-fold labs & modals into ONE single `workbench-deep` chunk
           if (
-            id.includes('/src/engines/matchingEngine') ||
+            id.includes('/src/components/DeepQuantWorkbench') ||
+            id.includes('/src/engines/chaosSloStressEngine') ||
+            id.includes('/src/engines/backtester') ||
+            id.includes('/src/engines/gridSearchEngine') ||
             id.includes('/src/engines/indicators') ||
-            id.includes('/src/engines/bookmapBattleEngine') ||
-            id.includes('/src/components/chartRenderer') ||
-            id.includes('/src/data/markets')
+            id.includes('/src/engines/smartRouterEngine') ||
+            id.includes('/src/engines/riskVarEngine') ||
+            id.includes('/src/components/AlgoBacktestLab') ||
+            id.includes('/src/components/GridSearchHeatmapPanel') ||
+            id.includes('/src/components/OptionsGreeksLab') ||
+            id.includes('/src/components/SmartOrderRouterPanel') ||
+            id.includes('/src/components/RiskVarVolatilityLab') ||
+            id.includes('/src/components/RiskMatrixView') ||
+            id.includes('/src/components/OrderBookPanel') ||
+            id.includes('/src/components/DepthChartSvg') ||
+            id.includes('/src/components/PositionsBlotterDock') ||
+            id.includes('/src/components/LicenseModal')
           ) {
-            return 'quant-core';
+            return 'workbench-deep';
           }
-          if (id.includes('/src/i18n/translations')) {
-            return 'i18n-locale';
+
+          // Eager WebGL2 Hybrid Stage + Core L2/BSM Quant Engines
+          if (
+            id.includes('/src/graphics/') ||
+            id.includes('/src/components/HeliosHybridStage') ||
+            id.includes('/src/data/markets') ||
+            id.includes('/src/engines/matchingEngine') ||
+            id.includes('/src/engines/optionsGreeksEngine') ||
+            id.includes('/src/engines/correlationEngine') ||
+            id.includes('/src/engines/bookmapBattleEngine') ||
+            id.includes('/src/engines/goldenParityEngine') ||
+            id.includes('/src/engines/apiClient') ||
+            id.includes('/src/i18n/translations')
+          ) {
+            return 'quant-stage';
           }
-          if (id.includes('/src/components/Icons') || id.includes('\\src\\components\\Icons')) {
-            return 'ui-icons';
-          }
+
           return undefined;
         },
       },

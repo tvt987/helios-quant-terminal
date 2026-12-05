@@ -1,11 +1,11 @@
-# HELIOS QUANT TERMINAL v5.0 — Bookmap L2 Heatmap, TradingView Pro Drawing, Live Algo Battle Arena & FastAPI Quant Engine
+# HELIOS QUANT TERMINAL v6.0 — Single-Canvas WebGL2 Hybrid L2 Bookmap, 3D Black-Scholes IV Smile & FastAPI Quant Engine
 
-**Bookmap-Style Real-Time L2 Liquidity Heatmap, Whale Walls & Spoofing Pull Detector · Volume Footprint Trade Bubbles · TradingView-Pro Zoom/Pan, Fibonacci, Trendline, R:R Planner & Draggable Chart Limit Orders · Live Human vs Algo Bot Battle Arena (`MM-Alpha` vs `Apex-Momentum`) · VaR/CVaR Crisis Stress Studio & SABR IV Smile · Black-Scholes Options Greeks · Multi-Venue SOR · Python 3.12 FastAPI Quant Backend**
+**Single-Canvas WebGL2 Hybrid Workstation (`mode: 'webgl2-hybrid'`) · Scissored GPU L2 Liquidity Bookmap Heatmap + `64×48` 3D Black-Scholes Implied Volatility Smile Surface (`4` Custom GLSL Shaders, `5` PBR/Quant Textures) · Institutional Obsidian & Swiss Daylight Paper Lighting · Wave 13 Gil Tene HDR Latency (`p50/p95/p99/p99.9`) & Multi-Window Burn-Rate Chaos Lab · Cross-Language `tests/golden_vectors.json` Parity · Python 3.12 FastAPI Quant Backend**
 
 [![Live Terminal](https://img.shields.io/badge/Live_Demo-GitHub_Pages-10b981?style=flat-square)](https://tvt987.github.io/helios-quant-terminal/)
-[![Frontend Stack](https://img.shields.io/badge/Frontend-React_19_+_TypeScript_5_+_Vite_6-22d3ee?style=flat-square)](#architecture)
+[![Frontend Stack](https://img.shields.io/badge/Frontend-React_19_+_WebGL2_Hybrid_+_Vite_6-22d3ee?style=flat-square)](#architecture)
 [![Backend Stack](https://img.shields.io/badge/Backend-Python_3.12_+_FastAPI_+_Pydantic_v2-f59e0b?style=flat-square)](#backend-fastapi-quant-engine)
-[![Tests](https://img.shields.io/badge/Verified_Tests-217_Vitest_+_67_Pytest-10b981?style=flat-square)](#verification--benchmarks)
+[![Tests](https://img.shields.io/badge/Verified_Tests-245_Vitest_+_84_Pytest-10b981?style=flat-square)](#verification--benchmarks)
 
 ---
 
@@ -205,10 +205,10 @@ Full OpenAPI 3.1 specification: [`docs/openapi.yaml`](docs/openapi.yaml)
 
 | Gate | Suite / Artifact | Status | Metric / Details |
 | :--- | :--- | :--- | :--- |
-| **Gate 1: Frontend Unit Tests** | `npm test` (Vitest) | PASS | **217 / 217 tests** across 11 suites (+30 new tests in `bookmapBattleEngine.test.ts` covering L2 heatmap bucket quantization, 75th-pct whale walls, >=65% spoof pull detection, volume footprint bubble scaling, 7-level Fibonacci, Long/Short R:R math, zoom/pan viewport clamping, draggable order price amendment & deterministic `MM-Alpha`/`Apex-Momentum` bot arena) |
-| **Gate 2: Production Build** | `npm run build` (`tsc -b && vite build`) | PASS | `0` TypeScript errors; lean entry chunk **`index`: `97.05 kB` (`24.26 kB` gzip)** (`< 105 kB`); lazy chunks: `AlgoBattleHud` (`7.73 kB`), `RiskVarVolatilityLab` (`52.33 kB`), `OptionsGreeksLab` (`31.47 kB`), `AlgoBacktestLab` (`28.80 kB`), `SmartOrderRouterPanel` (`20.93 kB`), `RiskMatrixView` (`12.01 kB`), `GridSearchHeatmapPanel` (`10.46 kB`), `LicenseModal` (`6.73 kB`) |
-| **Gate 3: Backend Tests** | `python -m pytest backend/tests` | PASS | **67 / 67 tests** covering FastAPI FIFO matching, 500-bar backtester, Options Greeks, Multi-Venue SOR, VaR/CVaR Crisis Stress & SABR IV Smile parity |
-| **Gate 4: Headless E2E QA** | Playwright (`1440×900` & `390×844`) | PASS | `0` console errors, `0` page errors, `0` failed requests, `0px` horizontal overflow; verified Bookmap Liquidity Heatmap + Whale Walls + Spoof Pulls + Trade Bubbles, wheel zoom/pan/reset, 1-Click DOM Limit orders, Fibonacci + Trendline + H-Line + Long R:R Box execution, and Live Algo Battle Arena (`YOU` vs `MM-Alpha` vs `Apex-Momentum`) |
+| **Gate 1: Frontend Unit & Parity Tests** | `npx vitest run` | PASS | **245 / 245 tests** across 14 suites including `goldenVectors.test.ts` (FIFO matching, VWAP, bps slippage `1e-6`, OFI% `[-100,+100]`, Black-Scholes Greeks & Put-Call Parity `1e-8`) and `wave13TelemetryAndChaos.test.ts` (`skipFirstN: 5` telemetry guard & Gil Tene HDR latency percentiles) |
+| **Gate 2: Production Build & Chunk Discipline** | `npm run build` (`tsc -b && vite build`) | PASS | `0` TypeScript errors; `base: './'`; **`3` eager T=0 chunks** (`index` `<= 55 kB` raw, `vendor-react`, `stage-webgl2`) + **`1` deferred `workbench-deep` chunk** consolidating all deep quant & chaos modules |
+| **Gate 3: Backend Quant & Golden Tests** | `python -m pytest backend/tests` | PASS | **84 / 84 tests** covering FastAPI FIFO matching, 500-bar backtester, Black-Scholes Greeks (`dividend_yield` `q` parity), Multi-Venue SOR, VaR/CVaR Crisis Stress, HTTP `422` validation & `tests/golden_vectors.json` cross-language parity |
+| **Gate 4: Wave 11 9-Gate Visual Forensics** | `wave11_gate_runner.py --non-3d` (`1440×900` & `390×844`) | PASS | **9 / 9 PASS** in auto-discovery mode: `>=62%` single `<canvas>` WebGL2 hybrid stage, `17,052` tris, `8` draw calls, `4` custom GLSL shaders, `5` PBR/quant textures, `>55%` Obsidian/Daylight pixel delta, `0` console/page errors, `0` `backdrop-blur`, `0` horizontal overflow across EN & VI |
 
 ---
 

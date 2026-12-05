@@ -57,20 +57,22 @@ def calculate_black_scholes(
     dte_days: float,
     volatility: float,
     risk_free_rate: float,
+    dividend_yield: float = 0.0,
 ) -> SingleOptionGreeksItem:
     s = max(1e-6, spot)
     k = max(1e-6, strike)
     t_yr = max(0.0, dte_days) / 365.0
     sigma = max(1e-4, volatility)
     r = risk_free_rate
+    q = max(0.0, dividend_yield)
 
     if t_yr <= 1e-9:
         c_px = max(0.0, s - k)
         p_px = max(0.0, k - s)
         c_delta = 1.0 if s > k else (0.0 if s < k else 0.5)
         return SingleOptionGreeksItem(
-            call_price=round(c_px, 6),
-            put_price=round(p_px, 6),
+            call_price=round(c_px, 10),
+            put_price=round(p_px, 10),
             call_delta=c_delta,
             put_delta=c_delta - 1.0,
             gamma=0.0,
@@ -86,46 +88,47 @@ def calculate_black_scholes(
 
     sqrt_t = math.sqrt(t_yr)
     sigma_sqrt_t = sigma * sqrt_t
-    d1 = (math.log(s / k) + (r + 0.5 * sigma * sigma) * t_yr) / sigma_sqrt_t
+    d1 = (math.log(s / k) + (r - q + 0.5 * sigma * sigma) * t_yr) / sigma_sqrt_t
     d2 = d1 - sigma_sqrt_t
 
     disc = math.exp(-r * t_yr)
+    disc_q = math.exp(-q * t_yr)
     nd1 = normal_cdf(d1)
     nd2 = normal_cdf(d2)
     n_neg_d1 = normal_cdf(-d1)
     n_neg_d2 = normal_cdf(-d2)
     pdf_d1 = normal_pdf(d1)
 
-    call_price = max(0.0, s * nd1 - k * disc * nd2)
-    put_price = max(0.0, k * disc * n_neg_d2 - s * n_neg_d1)
+    call_price = max(0.0, s * disc_q * nd1 - k * disc * nd2)
+    put_price = max(0.0, k * disc * n_neg_d2 - s * disc_q * n_neg_d1)
 
-    call_delta = nd1
-    put_delta = nd1 - 1.0
-    gamma = pdf_d1 / (s * sigma_sqrt_t)
-    vega = (s * pdf_d1 * sqrt_t) / 100.0
+    call_delta = disc_q * nd1
+    put_delta = disc_q * (nd1 - 1.0)
+    gamma = (disc_q * pdf_d1) / (s * sigma_sqrt_t)
+    vega = (s * disc_q * pdf_d1 * sqrt_t) / 100.0
 
-    common_theta = -(s * pdf_d1 * sigma) / (2.0 * sqrt_t)
-    call_theta = (common_theta - r * k * disc * nd2) / 365.0
-    put_theta = (common_theta + r * k * disc * n_neg_d2) / 365.0
+    common_theta = -(s * disc_q * pdf_d1 * sigma) / (2.0 * sqrt_t)
+    call_theta = (common_theta - r * k * disc * nd2 + q * s * disc_q * nd1) / 365.0
+    put_theta = (common_theta + r * k * disc * n_neg_d2 - q * s * disc_q * n_neg_d1) / 365.0
 
     call_rho = (k * t_yr * disc * nd2) / 100.0
     put_rho = -(k * t_yr * disc * n_neg_d2) / 100.0
 
-    parity_residual = abs((call_price - put_price) - (s - k * disc))
+    parity_residual = abs((call_price - put_price) - (s * disc_q - k * disc))
 
     return SingleOptionGreeksItem(
-        call_price=round(call_price, 8),
-        put_price=round(put_price, 8),
-        call_delta=round(call_delta, 6),
-        put_delta=round(put_delta, 6),
-        gamma=round(gamma, 8),
-        vega=round(vega, 6),
-        call_theta=round(call_theta, 6),
-        put_theta=round(put_theta, 6),
-        call_rho=round(call_rho, 6),
-        put_rho=round(put_rho, 6),
-        d1=round(d1, 6),
-        d2=round(d2, 6),
+        call_price=round(call_price, 10),
+        put_price=round(put_price, 10),
+        call_delta=round(call_delta, 10),
+        put_delta=round(put_delta, 10),
+        gamma=round(gamma, 10),
+        vega=round(vega, 10),
+        call_theta=round(call_theta, 10),
+        put_theta=round(put_theta, 10),
+        call_rho=round(call_rho, 10),
+        put_rho=round(put_rho, 10),
+        d1=round(d1, 8),
+        d2=round(d2, 8),
         put_call_parity_residual=parity_residual,
     )
 
@@ -195,6 +198,7 @@ def run_options_greeks_engine(req: OptionsGreeksRequest) -> OptionsGreeksRespons
         dte_days=req.dte_days,
         volatility=req.volatility,
         risk_free_rate=req.risk_free_rate,
+        dividend_yield=req.dividend_yield,
     )
 
     t_yr = req.dte_days / 365.0

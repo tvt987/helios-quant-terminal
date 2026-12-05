@@ -51,7 +51,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={t.licenseTitle}
