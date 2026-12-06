@@ -955,6 +955,7 @@ export class HeliosWebgl2HybridEngine {
   private intersectionObserver: IntersectionObserver | null = null;
   private isInViewport = true;
   private isDocumentHidden = false;
+  private isBgPaused = false;
   private isDisposed = false;
   private bootFrames = 0;
   private startTimeMs = 0;
@@ -2063,12 +2064,18 @@ export class HeliosWebgl2HybridEngine {
 
   private scheduleLoop(delayMs: number): void {
     if (this.isDisposed || this.rafId !== null || this.paceTimerId !== null) return;
-    if (this.isDocumentHidden || !this.isInViewport || this.state?.isPaused) return;
+    if (this.isDocumentHidden || !this.isInViewport || this.isBgPaused || this.state?.isPaused) return;
 
     if (delayMs > 0) {
       this.paceTimerId = setTimeout(() => {
         this.paceTimerId = null;
-        if (!this.isDisposed && !this.isDocumentHidden && this.isInViewport && !this.state?.isPaused) {
+        if (
+          !this.isDisposed &&
+          !this.isDocumentHidden &&
+          this.isInViewport &&
+          !this.isBgPaused &&
+          !this.state?.isPaused
+        ) {
           this.rafId = requestAnimationFrame(this.onRaf);
         }
       }, delayMs);
@@ -2079,7 +2086,7 @@ export class HeliosWebgl2HybridEngine {
 
   private readonly onRaf = (nowMs: number): void => {
     this.rafId = null;
-    if (this.isDisposed || this.isDocumentHidden || !this.isInViewport || this.state?.isPaused) {
+    if (this.isDisposed || this.isDocumentHidden || !this.isInViewport || this.isBgPaused || this.state?.isPaused) {
       return;
     }
     this.drawFrame(nowMs);
@@ -2088,7 +2095,21 @@ export class HeliosWebgl2HybridEngine {
   private readonly onVisChange = (): void => {
     if (typeof document === 'undefined') return;
     this.isDocumentHidden = document.hidden;
-    if (!this.isDocumentHidden && this.isInViewport && !this.state?.isPaused) {
+    if (!this.isDocumentHidden && this.isInViewport && !this.isBgPaused && !this.state?.isPaused) {
+      this.scheduleLoop(0);
+    }
+  };
+
+  private readonly onPauseBgWebgl = (ev: Event): void => {
+    const detail = (ev as CustomEvent<{ paused?: boolean } | boolean>).detail;
+    if (typeof detail === 'boolean') {
+      this.isBgPaused = detail;
+    } else if (detail && typeof detail.paused === 'boolean') {
+      this.isBgPaused = detail.paused;
+    } else {
+      this.isBgPaused = true;
+    }
+    if (!this.isBgPaused && !this.isDocumentHidden && this.isInViewport && !this.state?.isPaused) {
       this.scheduleLoop(0);
     }
   };
@@ -2097,6 +2118,9 @@ export class HeliosWebgl2HybridEngine {
     if (typeof document !== 'undefined') {
       this.isDocumentHidden = document.hidden;
       document.addEventListener('visibilitychange', this.onVisChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('tvt:pause-bg-webgl', this.onPauseBgWebgl);
     }
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -2108,7 +2132,7 @@ export class HeliosWebgl2HybridEngine {
           const e = entries[0];
           if (!e) return;
           this.isInViewport = e.isIntersecting;
-          if (this.isInViewport && !this.isDocumentHidden && !this.state?.isPaused) {
+          if (this.isInViewport && !this.isDocumentHidden && !this.isBgPaused && !this.state?.isPaused) {
             this.scheduleLoop(0);
           }
         },
@@ -2131,6 +2155,9 @@ export class HeliosWebgl2HybridEngine {
     }
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('tvt:pause-bg-webgl', this.onPauseBgWebgl);
     }
     this.resizeObserver?.disconnect();
     this.intersectionObserver?.disconnect();

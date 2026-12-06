@@ -50,6 +50,7 @@ import {
 } from './utils/studioMotion';
 
 const DeepQuantWorkbench = React.lazy(() => import('./components/DeepQuantWorkbench'));
+const ProjectDocsDrawer = React.lazy(() => import('./components/ProjectDocsDrawer'));
 
 function resolveInitialLocale(): Locale {
   if (typeof window === 'undefined') return 'en';
@@ -134,6 +135,7 @@ export const App: React.FC = () => {
   const [speed, setSpeed] = useState<1 | 3>(1);
   const [licenseOpen, setLicenseOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
   const [resetViewSeq, setResetViewSeq] = useState<number>(0);
 
   // Deferred single `workbench-deep` chunk state (mounts on scroll or Deep Workbench click -> <=3 eager T=0 JS chunks!)
@@ -270,6 +272,12 @@ export const App: React.FC = () => {
     ];
     const onKeyDown = (e: KeyboardEvent) => {
       if (isEditableKeyboardTarget(e.target)) return;
+      if (docsOpen) {
+        if (e.key === 'Escape') {
+          setDocsOpen(false);
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         if (licenseOpen) {
           setLicenseOpen(false);
@@ -309,7 +317,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [licenseOpen, shortcutsOpen]);
+  }, [docsOpen, licenseOpen, shortcutsOpen]);
 
   const activeMarket = markets[activeSymbol];
   const activeCfg = MARKETS_BY_SYMBOL[activeSymbol];
@@ -635,6 +643,27 @@ export const App: React.FC = () => {
           >
             <GlobeIcon className="w-3.5 h-3.5" />
             <span>{locale.toUpperCase()}</span>
+          </button>
+
+          {/* Wave 18 Engineering Dossier & Docs Reader Launcher (Strictly Lazy-Loaded) */}
+          <button
+            type="button"
+            data-testid="project-docs-launcher"
+            onClick={() => setDocsOpen(true)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-mono-num font-bold cursor-pointer whitespace-nowrap"
+            style={{
+              borderColor: 'var(--accent-cyan)',
+              backgroundColor: 'var(--bg-elevated)',
+              color: 'var(--accent-cyan)',
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="w-3.5 h-3.5" aria-hidden="true">
+              <path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19v18H7.5A2.5 2.5 0 0 0 5 22V4.5Z" strokeLinejoin="round" />
+              <path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H19" strokeLinecap="round" />
+              <path d="M9.5 7h5.5M9.5 11h4" strokeLinecap="round" />
+            </svg>
+            <span className="hidden sm:inline">{locale === 'vi' ? 'Tài Liệu' : 'Docs & Tech'}</span>
+            <span className="sm:hidden">Docs</span>
           </button>
 
           {/* Commercial License Modal Trigger */}
@@ -970,6 +999,18 @@ export const App: React.FC = () => {
             </div>
           </dl>
         </div>
+      )}
+
+      {/* Lazy-Mounted Engineering Dossier Drawer (0 eager chunk overhead at T=0) */}
+      {docsOpen && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            isOpen={docsOpen}
+            onClose={() => setDocsOpen(false)}
+            locale={locale}
+            theme={theme}
+          />
+        </Suspense>
       )}
     </div>
   );

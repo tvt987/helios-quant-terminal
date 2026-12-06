@@ -44,16 +44,18 @@ export default defineConfig({
             return 'workbench-deep';
           }
 
-          // Eager WebGL2 Hybrid Stage + Core L2/BSM Quant Engines
+          // Eager WebGL2 Hybrid Stage + Core L2/BSM Quant Engines + Wave 18 Living World Director
           if (
             id.includes('/src/graphics/') ||
             id.includes('/src/components/HeliosHybridStage') ||
+            id.includes('/src/components/QuantLivingOverlay') ||
             id.includes('/src/data/markets') ||
             id.includes('/src/engines/matchingEngine') ||
             id.includes('/src/engines/optionsGreeksEngine') ||
             id.includes('/src/engines/correlationEngine') ||
             id.includes('/src/engines/bookmapBattleEngine') ||
             id.includes('/src/engines/goldenParityEngine') ||
+            id.includes('/src/engines/quantActivityDirector') ||
             id.includes('/src/engines/apiClient') ||
             id.includes('/src/i18n/translations')
           ) {

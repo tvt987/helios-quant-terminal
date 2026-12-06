@@ -1,6 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MARKETS_BY_SYMBOL } from '../data/markets';
 import { calculateBlackScholes } from '../engines/optionsGreeksEngine';
+import {
+  QUANT_ACTIVITY_PHASES,
+  QUANT_ACTIVITY_PHASE_MAP,
+  type QuantActivityPhaseId,
+} from '../engines/quantActivityDirector';
 import {
   HeliosWebgl2HybridEngine,
   evaluateRegimeImpliedVol,
@@ -20,6 +25,7 @@ import type {
   RestingOrder,
   Timeframe,
 } from '../types/quant';
+import { QuantLivingOverlay } from './QuantLivingOverlay';
 
 export interface HeliosHybridStageProps {
   symbol: MarketSymbol;
@@ -87,6 +93,31 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
   }>({ active: false, startX: 0, startY: 0, lastX: 0, lastY: 0, moved: false });
 
   const cfg = MARKETS_BY_SYMBOL[symbol];
+  const [activityPhase, setActivityPhase] = useState<QuantActivityPhaseId>('delta-hedge');
+  const [autoCycle, setAutoCycle] = useState<boolean>(true);
+
+  const activePhaseSpec = QUANT_ACTIVITY_PHASE_MAP[activityPhase];
+
+  const handleSelectLivingPhase = useCallback(
+    (phaseId: QuantActivityPhaseId) => {
+      const spec = QUANT_ACTIVITY_PHASE_MAP[phaseId];
+      setActivityPhase(phaseId);
+      setAutoCycle(false);
+      onVolRegimeChange(spec.linkedVolRegime);
+      onSelectUv([spec.targetUv[0], spec.targetUv[1]]);
+    },
+    [onVolRegimeChange, onSelectUv],
+  );
+
+  const handleAutoPhaseAdvance = useCallback(
+    (nextPhase: QuantActivityPhaseId) => {
+      const spec = QUANT_ACTIVITY_PHASE_MAP[nextPhase];
+      setActivityPhase(nextPhase);
+      onVolRegimeChange(spec.linkedVolRegime);
+      onSelectUv([spec.targetUv[0], spec.targetUv[1]]);
+    },
+    [onVolRegimeChange, onSelectUv],
+  );
 
   // Mount single continuous WebGL2 <canvas> once and keep it mounted across all mode/theme/tab switches!
   useEffect(() => {
@@ -465,8 +496,113 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
         </div>
       </div>
 
-      {/* THE SINGLE CONTINUOUS WEBGL2 HYBRID <canvas> (>=62% width, >=540px height on desktop) */}
-      <div className="relative w-full h-[350px] sm:h-[460px] lg:h-[568px] select-none">
+      {/* Quant Desk Living Regime Bar (Wave 18 Choreography Director — 4 clickable phases + Auto-Cycle, zero emojis) */}
+      <div
+        data-testid="quant-living-regime-bar"
+        className="px-2.5 py-1.5 border-b flex flex-wrap items-center justify-between gap-1.5"
+        style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--bg-surface)' }}
+      >
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <span
+            className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border text-[9.5px] font-mono-num font-bold tracking-wider uppercase whitespace-nowrap"
+            style={{
+              borderColor: 'var(--border-strong)',
+              backgroundColor: 'var(--bg-canvas)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full live-dot"
+              style={{ backgroundColor: activePhaseSpec.accentHex }}
+            />
+            {locale === 'vi' ? 'ĐẠO DIỄN SÀN SỐNG' : 'LIVING DESK'}
+          </span>
+
+          <div
+            className="inline-flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label={locale === 'vi' ? 'Chế độ biên đạo sàn định lượng' : 'Quant Desk Living Regimes'}
+          >
+            {QUANT_ACTIVITY_PHASES.map((phase) => {
+              const active = phase.id === activityPhase;
+              return (
+                <button
+                  key={phase.id}
+                  type="button"
+                  data-testid={`living-phase-${phase.id}`}
+                  aria-pressed={active}
+                  onClick={() => handleSelectLivingPhase(phase.id)}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10.5px] font-mono-num font-semibold cursor-pointer whitespace-nowrap transition-colors"
+                  style={{
+                    borderColor: active ? phase.accentHex : 'var(--border-hairline)',
+                    backgroundColor: active ? 'var(--bg-elevated)' : 'var(--bg-canvas)',
+                    color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: phase.accentHex,
+                      opacity: active ? 1 : 0.55,
+                    }}
+                  />
+                  <span>{locale === 'vi' ? phase.labelVi : phase.labelEn}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            data-testid="living-autocycle-btn"
+            aria-pressed={autoCycle}
+            onClick={() => setAutoCycle((prev) => !prev)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono-num font-bold cursor-pointer whitespace-nowrap transition-colors"
+            style={{
+              borderColor: autoCycle ? 'var(--bid-color)' : 'var(--border-hairline)',
+              backgroundColor: autoCycle ? 'var(--bid-soft)' : 'var(--bg-canvas)',
+              color: autoCycle ? 'var(--bid-color)' : 'var(--text-muted)',
+            }}
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-3 h-3" aria-hidden="true">
+              <path d="M13 8a5 5 0 1 1-1.46-3.54" strokeLinecap="round" />
+              <path d="M13 2.5v3h-3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>
+              {locale === 'vi'
+                ? autoCycle
+                  ? 'Tự Động: BẬT'
+                  : 'Tự Động: TẮT'
+                : autoCycle
+                  ? 'Auto-Cycle: ON'
+                  : 'Auto-Cycle: OFF'}
+            </span>
+          </button>
+        </div>
+
+        <span
+          data-testid="living-phase-headline"
+          className="hidden xl:inline-flex items-center gap-1.5 text-[10px] font-mono-num whitespace-nowrap"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <span
+            className="px-1.5 py-0.5 rounded text-[9px] font-bold"
+            style={{
+              backgroundColor: 'var(--bg-canvas)',
+              color: activePhaseSpec.accentHex,
+              border: `1px solid ${activePhaseSpec.accentHex}`,
+            }}
+          >
+            {locale === 'vi' ? activePhaseSpec.badgeVi : activePhaseSpec.badgeEn}
+          </span>
+          <span className="hidden 2xl:inline">
+            {locale === 'vi' ? activePhaseSpec.headlineVi : activePhaseSpec.headlineEn}
+          </span>
+        </span>
+      </div>
+
+      {/* THE SINGLE CONTINUOUS WEBGL2 HYBRID <canvas> + ZERO-LAG LIVING WORLD ACTOR OVERLAY (>=62% width, >=540px height on desktop) */}
+      <div className="relative w-full h-[350px] sm:h-[450px] lg:h-[540px] select-none overflow-hidden">
         <canvas
           ref={canvasRef}
           data-testid="helios-webgl2-canvas"
@@ -475,6 +611,15 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           className="block w-full h-full cursor-crosshair touch-pan-y"
+        />
+        <QuantLivingOverlay
+          phaseId={activityPhase}
+          autoCycle={autoCycle}
+          onAutoPhaseAdvance={handleAutoPhaseAdvance}
+          lightingPreset={lightingPreset}
+          canvasMode={canvasMode}
+          isLive={isLive}
+          locale={locale}
         />
       </div>
 
