@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import { runStrategyGridSearch } from '../engines/gridSearchEngine';
 import type { Translations } from '../i18n/translations';
 import type {
@@ -55,19 +55,22 @@ export const GridSearchHeatmapPanel: React.FC<GridSearchHeatmapPanelProps> = ({
   const activeMode: GridSearchMode =
     modeOverride ?? (config.strategy === 'bb-reversion' ? 'bb-sweep' : 'ema-sweep');
 
+  const deferredConfig = useDeferredValue(config);
+  const deferredMode = useDeferredValue(activeMode);
+
   const grid = useMemo(
-    () => runStrategyGridSearch(config, activeMode),
+    () => runStrategyGridSearch(deferredConfig, deferredMode),
     [
-      config.symbol,
-      config.strategy,
-      config.stopLossPct,
-      config.takeProfitPct,
-      config.leverage,
-      config.initialCapital,
-      config.feeBps,
-      config.slippageBps,
-      config.barCount,
-      activeMode,
+      deferredConfig.symbol,
+      deferredConfig.strategy,
+      deferredConfig.stopLossPct,
+      deferredConfig.takeProfitPct,
+      deferredConfig.leverage,
+      deferredConfig.initialCapital,
+      deferredConfig.feeBps,
+      deferredConfig.slippageBps,
+      deferredConfig.barCount,
+      deferredMode,
     ],
   );
 
@@ -145,7 +148,7 @@ export const GridSearchHeatmapPanel: React.FC<GridSearchHeatmapPanelProps> = ({
             <button
               type="button"
               data-testid="gs-mode-ema"
-              onClick={() => setModeOverride('ema-sweep')}
+              onClick={() => startTransition(() => setModeOverride('ema-sweep'))}
               className="px-2 py-1 rounded font-semibold cursor-pointer"
               style={{
                 backgroundColor:
@@ -161,7 +164,7 @@ export const GridSearchHeatmapPanel: React.FC<GridSearchHeatmapPanelProps> = ({
             <button
               type="button"
               data-testid="gs-mode-bb"
-              onClick={() => setModeOverride('bb-sweep')}
+              onClick={() => startTransition(() => setModeOverride('bb-sweep'))}
               className="px-2 py-1 rounded font-semibold cursor-pointer"
               style={{
                 backgroundColor:

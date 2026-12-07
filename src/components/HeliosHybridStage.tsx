@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { MARKETS_BY_SYMBOL } from '../data/markets';
 import { calculateBlackScholes } from '../engines/optionsGreeksEngine';
 import {
@@ -6,6 +14,7 @@ import {
   QUANT_ACTIVITY_PHASE_MAP,
   type QuantActivityPhaseId,
 } from '../engines/quantActivityDirector';
+import type { VolAlertKind } from '../engines/quantAudioFoley';
 import {
   HeliosWebgl2HybridEngine,
   evaluateRegimeImpliedVol,
@@ -51,6 +60,10 @@ export interface HeliosHybridStageProps {
   isLive: boolean;
   resetSeq: number;
   locale: Locale;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
+  onPhaseTransitionSound?: (phaseId: QuantActivityPhaseId) => void;
+  onVolAlertSound?: (kind: VolAlertKind) => void;
 }
 
 const TIMEFRAME_LIST: Timeframe[] = ['1m', '5m', '15m', '1H', '4H'];
@@ -79,6 +92,10 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
   isLive,
   resetSeq,
   locale,
+  soundEnabled,
+  onToggleSound,
+  onPhaseTransitionSound,
+  onVolAlertSound,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fpsSpanRef = useRef<HTMLSpanElement | null>(null);
@@ -101,22 +118,46 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
   const handleSelectLivingPhase = useCallback(
     (phaseId: QuantActivityPhaseId) => {
       const spec = QUANT_ACTIVITY_PHASE_MAP[phaseId];
-      setActivityPhase(phaseId);
-      setAutoCycle(false);
-      onVolRegimeChange(spec.linkedVolRegime);
-      onSelectUv([spec.targetUv[0], spec.targetUv[1]]);
+      onPhaseTransitionSound?.(phaseId);
+      startTransition(() => {
+        setActivityPhase(phaseId);
+        setAutoCycle(false);
+        onVolRegimeChange(spec.linkedVolRegime);
+        onSelectUv([spec.targetUv[0], spec.targetUv[1]]);
+      });
     },
-    [onVolRegimeChange, onSelectUv],
+    [onVolRegimeChange, onSelectUv, onPhaseTransitionSound],
   );
 
   const handleAutoPhaseAdvance = useCallback(
     (nextPhase: QuantActivityPhaseId) => {
       const spec = QUANT_ACTIVITY_PHASE_MAP[nextPhase];
-      setActivityPhase(nextPhase);
-      onVolRegimeChange(spec.linkedVolRegime);
-      onSelectUv([spec.targetUv[0], spec.targetUv[1]]);
+      onPhaseTransitionSound?.(nextPhase);
+      startTransition(() => {
+        setActivityPhase(nextPhase);
+        onVolRegimeChange(spec.linkedVolRegime);
+        onSelectUv([spec.targetUv[0], spec.targetUv[1]]);
+      });
     },
-    [onVolRegimeChange, onSelectUv],
+    [onVolRegimeChange, onSelectUv, onPhaseTransitionSound],
+  );
+
+  const handleSelectVolRegime = useCallback(
+    (nextRegime: VolRegimeId) => {
+      if (nextRegime === 'vol-spike') {
+        onVolAlertSound?.('gamma-squeeze');
+      } else if (nextRegime === 'flash-crash') {
+        onVolAlertSound?.('vol-shock');
+      } else if (nextRegime === 'opex-pin') {
+        onPhaseTransitionSound?.('alpha-locked');
+      } else {
+        onPhaseTransitionSound?.('delta-hedge');
+      }
+      startTransition(() => {
+        onVolRegimeChange(nextRegime);
+      });
+    },
+    [onVolRegimeChange, onVolAlertSound, onPhaseTransitionSound],
   );
 
   // Mount single continuous WebGL2 <canvas> once and keep it mounted across all mode/theme/tab switches!
@@ -234,18 +275,28 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
     [onSelectBookPrice, onSelectUv],
   );
 
-  // Rule 7: Dynamic Selected Strike/Tenor Callout Subtitle refreshed on every state mutation
+  // Rule 7 + Wave 19H INP Hardening: Deferred Black-Scholes Greeks recalculation on raycast/slider
+  const deferredSelectedUv = useDeferredValue(selectedUv);
+  const deferredMidPrice = useDeferredValue(book.midPrice);
+  const deferredBaseVol = useDeferredValue(baseVolatility);
+  const deferredVolRegime = useDeferredValue(volRegime);
+
   const selectedNodeTelemetry = useMemo(() => {
-    const mapped = mapUvToStrikeAndDte(selectedUv[0], selectedUv[1], book.midPrice, cfg.tickSize);
+    const mapped = mapUvToStrikeAndDte(
+      deferredSelectedUv[0],
+      deferredSelectedUv[1],
+      deferredMidPrice,
+      cfg.tickSize,
+    );
     const iv = evaluateRegimeImpliedVol(
-      baseVolatility,
+      deferredBaseVol,
       mapped.strike,
-      book.midPrice,
+      deferredMidPrice,
       mapped.dteDays,
-      volRegime,
+      deferredVolRegime,
     );
     const greeks = calculateBlackScholes({
-      spot: book.midPrice,
+      spot: deferredMidPrice,
       strike: mapped.strike,
       dteDays: mapped.dteDays,
       volatility: iv,
@@ -258,7 +309,14 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
       ivPct: iv * 100,
       greeks,
     };
-  }, [selectedUv, book.midPrice, cfg.tickSize, baseVolatility, volRegime, riskFreeRate]);
+  }, [
+    deferredSelectedUv,
+    deferredMidPrice,
+    cfg.tickSize,
+    deferredBaseVol,
+    deferredVolRegime,
+    riskFreeRate,
+  ]);
 
   const modeBadgeLabel =
     canvasMode === 'split'
@@ -339,7 +397,7 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
                   key={m.id}
                   type="button"
                   data-testid={`stage-mode-${m.id}`}
-                  onClick={() => onCanvasModeChange(m.id)}
+                  onClick={() => startTransition(() => onCanvasModeChange(m.id))}
                   className="px-2 py-1 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                   style={{
                     backgroundColor: active ? 'var(--accent-cyan)' : 'transparent',
@@ -371,7 +429,7 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
                   key={reg.id}
                   type="button"
                   data-testid={`vol-regime-${reg.id}`}
-                  onClick={() => onVolRegimeChange(reg.id)}
+                  onClick={() => handleSelectVolRegime(reg.id)}
                   className="px-1.5 py-0.5 rounded text-[10px] font-mono-num font-semibold cursor-pointer whitespace-nowrap"
                   style={{
                     backgroundColor: active ? 'var(--accent-amber-soft)' : 'transparent',
@@ -395,7 +453,7 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
                 key={tf}
                 type="button"
                 data-testid={`tf-btn-${tf}`}
-                onClick={() => onTimeframeChange(tf)}
+                onClick={() => startTransition(() => onTimeframeChange(tf))}
                 className="px-1.5 py-0.5 rounded text-[10px] font-mono-num font-semibold cursor-pointer"
                 style={{
                   backgroundColor: timeframe === tf ? 'var(--bg-elevated)' : 'transparent',
@@ -576,6 +634,50 @@ export const HeliosHybridStage: React.FC<HeliosHybridStageProps> = ({
                 : autoCycle
                   ? 'Auto-Cycle: ON'
                   : 'Auto-Cycle: OFF'}
+            </span>
+          </button>
+
+          {/* Wave 19H Opt-In Procedural Web Audio Institutional Desk Foley Toggle (Muted by default, zero emojis) */}
+          <button
+            type="button"
+            data-testid="quant-sound-toggle-btn"
+            aria-pressed={soundEnabled}
+            aria-label={
+              locale === 'vi'
+                ? soundEnabled
+                  ? 'Tắt âm thanh mô phỏng sàn giao dịch'
+                  : 'Bật âm thanh mô phỏng sàn giao dịch'
+                : soundEnabled
+                  ? 'Mute procedural institutional quant desk audio'
+                  : 'Enable procedural institutional quant desk audio'
+            }
+            onClick={onToggleSound}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono-num font-bold cursor-pointer whitespace-nowrap transition-colors"
+            style={{
+              borderColor: soundEnabled ? 'var(--accent-cyan)' : 'var(--border-hairline)',
+              backgroundColor: soundEnabled ? 'var(--bg-elevated)' : 'var(--bg-canvas)',
+              color: soundEnabled ? 'var(--accent-cyan)' : 'var(--text-muted)',
+            }}
+          >
+            {soundEnabled ? (
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-3 h-3 shrink-0" aria-hidden="true">
+                <path d="M2.5 6.2h2.7L8.5 3.4v9.2L5.2 9.8H2.5V6.2Z" strokeLinejoin="round" />
+                <path d="M10.8 5.6a3.4 3.4 0 0 1 0 4.8M12.7 3.9a5.8 5.8 0 0 1 0 8.2" strokeLinecap="round" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-3 h-3 shrink-0" aria-hidden="true">
+                <path d="M2.5 6.2h2.7L8.5 3.4v9.2L5.2 9.8H2.5V6.2Z" strokeLinejoin="round" />
+                <path d="M11 6l3 4M14 6l-3 4" strokeLinecap="round" />
+              </svg>
+            )}
+            <span>
+              {locale === 'vi'
+                ? soundEnabled
+                  ? 'Âm Thanh: BẬT'
+                  : 'Âm Thanh: TẮT'
+                : soundEnabled
+                  ? 'Sound: ON'
+                  : 'Sound: OFF'}
             </span>
           </button>
         </div>

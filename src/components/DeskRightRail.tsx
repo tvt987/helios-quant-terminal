@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { MARKETS_BY_SYMBOL, roundToLot } from '../data/markets';
 import { previewOrderExecution } from '../engines/matchingEngine';
 import { calculateBlackScholes } from '../engines/optionsGreeksEngine';
@@ -90,29 +90,40 @@ export const DeskRightRail: React.FC<DeskRightRailProps> = ({
     [market.symbol, side, orderType, parsedQty, parsedPrice, leverage, cfg.lotSize],
   );
 
+  const deferredRequestDraft = useDeferredValue(requestDraft);
+  const deferredBook = useDeferredValue(market.book);
+  const deferredSelectedUv = useDeferredValue(selectedUv);
+  const deferredBaseVol = useDeferredValue(baseVolatility);
+  const deferredVolRegime = useDeferredValue(volRegime);
+
   const estimate = useMemo(
-    () => previewOrderExecution(market.book, requestDraft),
-    [market.book, requestDraft],
+    () => previewOrderExecution(deferredBook, deferredRequestDraft),
+    [deferredBook, deferredRequestDraft],
   );
 
   const nodeAnalytics = useMemo(() => {
-    const mapped = mapUvToStrikeAndDte(selectedUv[0], selectedUv[1], market.book.midPrice, cfg.tickSize);
+    const mapped = mapUvToStrikeAndDte(
+      deferredSelectedUv[0],
+      deferredSelectedUv[1],
+      deferredBook.midPrice,
+      cfg.tickSize,
+    );
     const iv = evaluateRegimeImpliedVol(
-      baseVolatility,
+      deferredBaseVol,
       mapped.strike,
-      market.book.midPrice,
+      deferredBook.midPrice,
       mapped.dteDays,
-      volRegime,
+      deferredVolRegime,
     );
     const g = calculateBlackScholes({
-      spot: market.book.midPrice,
+      spot: deferredBook.midPrice,
       strike: mapped.strike,
       dteDays: mapped.dteDays,
       volatility: iv,
       riskFreeRate,
     });
     return { ...mapped, iv, g };
-  }, [selectedUv, market.book.midPrice, cfg.tickSize, baseVolatility, volRegime, riskFreeRate]);
+  }, [deferredSelectedUv, deferredBook.midPrice, cfg.tickSize, deferredBaseVol, deferredVolRegime, riskFreeRate]);
 
   const handleQuickSweep = (sweepSide: OrderSide) => {
     const sweepQty = Math.max(
@@ -162,7 +173,7 @@ export const DeskRightRail: React.FC<DeskRightRailProps> = ({
               key={item.id}
               type="button"
               data-testid={`rail-tab-${item.id}`}
-              onClick={() => setTab(item.id)}
+              onClick={() => startTransition(() => setTab(item.id))}
               className="py-1.5 px-1.5 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap text-center"
               style={{
                 backgroundColor: active ? 'var(--bg-elevated)' : 'transparent',
@@ -461,7 +472,7 @@ export const DeskRightRail: React.FC<DeskRightRailProps> = ({
                 <button
                   key={p.label}
                   type="button"
-                  onClick={() => onSelectUv(p.uv)}
+                  onClick={() => startTransition(() => onSelectUv(p.uv))}
                   className="py-1 px-1.5 rounded border text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                   style={{
                     borderColor: 'var(--border-hairline)',

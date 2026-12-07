@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { startTransition, useMemo, useRef, useState } from 'react';
 import {
   ChaosSloStressEngine,
   type SloBurnAndMttrSnapshot,
@@ -119,17 +119,19 @@ export const DeepQuantWorkbench: React.FC<DeepQuantWorkbenchProps> = ({
     setNoisyNeighborPct(nextNoisy);
     setPartitionActive(nextPart);
 
-    const eng = chaosEngineRef.current!;
-    eng.setChaosFaults({
-      packetLossRate: nextLoss / 100,
-      thermalThrottlePct: nextThermal / 100,
-      noisyNeighborIntensity: nextNoisy / 100,
-      networkPartitionActive: nextPart,
-      partitionBlastPct: nextPart ? 0.28 : 0,
+    startTransition(() => {
+      const eng = chaosEngineRef.current!;
+      eng.setChaosFaults({
+        packetLossRate: nextLoss / 100,
+        thermalThrottlePct: nextThermal / 100,
+        noisyNeighborIntensity: nextNoisy / 100,
+        networkPartitionActive: nextPart,
+        partitionBlastPct: nextPart ? 0.28 : 0,
+      });
+      simClockRef.current += 3_600;
+      eng.simulateBatch(batchCount, simClockRef.current);
+      setChaosRev((r) => r + 1);
     });
-    simClockRef.current += 3_600;
-    eng.simulateBatch(batchCount, simClockRef.current);
-    setChaosRev((r) => r + 1);
   };
 
   const handleResetChaos = () => {
@@ -208,7 +210,7 @@ export const DeepQuantWorkbench: React.FC<DeepQuantWorkbenchProps> = ({
                 key={tab.id}
                 type="button"
                 data-testid={`deep-tab-${tab.id}`}
-                onClick={() => onTabChange(tab.id)}
+                onClick={() => startTransition(() => onTabChange(tab.id))}
                 className="px-2.5 py-1.5 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                 style={{
                   backgroundColor: active ? 'var(--accent-cyan)' : 'transparent',

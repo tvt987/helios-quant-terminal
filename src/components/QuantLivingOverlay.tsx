@@ -162,7 +162,7 @@ export const QuantLivingOverlay: React.FC<QuantLivingOverlayProps> = ({
           window.cancelAnimationFrame(rafId);
           rafId = 0;
         }
-        if (isVisible && !document.hidden) {
+        if (isVisible && !document.hidden && !isBgPaused) {
           paint();
         }
       }

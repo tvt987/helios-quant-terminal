@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import {
   CRISIS_SCENARIOS,
   DEFAULT_MC_PATHS,
@@ -147,28 +147,37 @@ export const RiskVarVolatilityLab: React.FC<RiskVarVolatilityLabProps> = ({
   const [sabrConvexity, setSabrConvexity] = useState<number>(0.55);
   const [selectedStrikePct, setSelectedStrikePct] = useState<number>(90);
 
+  const deferredWeights = useDeferredValue(weights);
+  const deferredNotional = useDeferredValue(portfolioNotionalUsd);
+  const deferredHorizon = useDeferredValue(horizonDays);
+  const deferredLeverage = useDeferredValue(leverage);
+  const deferredScenario = useDeferredValue(scenarioId);
+  const deferredAtmVol = useDeferredValue(atmVolPct);
+  const deferredSabrSkew = useDeferredValue(sabrSkew);
+  const deferredSabrConvexity = useDeferredValue(sabrConvexity);
+
   const varResult = useMemo(
     () =>
       computeRiskVarEngine({
-        weights,
-        portfolioNotionalUsd,
-        horizonDays,
-        leverage,
-        scenarioId,
+        weights: deferredWeights,
+        portfolioNotionalUsd: deferredNotional,
+        horizonDays: deferredHorizon,
+        leverage: deferredLeverage,
+        scenarioId: deferredScenario,
         numPaths: DEFAULT_MC_PATHS,
         seed: DEFAULT_MC_SEED,
       }),
-    [weights, portfolioNotionalUsd, horizonDays, leverage, scenarioId],
+    [deferredWeights, deferredNotional, deferredHorizon, deferredLeverage, deferredScenario],
   );
 
   const sabrSurface = useMemo(
     () =>
       buildSabrSmileSurface({
-        atmVol: atmVolPct / 100,
-        skew: sabrSkew,
-        convexity: sabrConvexity,
+        atmVol: deferredAtmVol / 100,
+        skew: deferredSabrSkew,
+        convexity: deferredSabrConvexity,
       }),
-    [atmVolPct, sabrSkew, sabrConvexity],
+    [deferredAtmVol, deferredSabrSkew, deferredSabrConvexity],
   );
 
   const handleWeightChange = (id: RiskInstrumentId, rawVal: number) => {
@@ -382,9 +391,11 @@ export const RiskVarVolatilityLab: React.FC<RiskVarVolatilityLabProps> = ({
                 type="button"
                 data-testid={`portfolio-preset-${preset.id}`}
                 onClick={() => {
-                  setWeights({ ...preset.weights });
-                  setLeverage(preset.leverage);
-                  setHedgeAppliedNote(null);
+                  startTransition(() => {
+                    setWeights({ ...preset.weights });
+                    setLeverage(preset.leverage);
+                    setHedgeAppliedNote(null);
+                  });
                 }}
                 className="px-2 py-1.5 rounded border text-[10px] font-semibold text-center cursor-pointer transition-colors"
                 style={{
@@ -455,7 +466,7 @@ export const RiskVarVolatilityLab: React.FC<RiskVarVolatilityLabProps> = ({
                         key={h}
                         type="button"
                         data-testid={`var-horizon-${h}`}
-                        onClick={() => setHorizonDays(h)}
+                        onClick={() => startTransition(() => setHorizonDays(h))}
                         className="py-1 rounded border text-[11px] font-mono-num font-bold cursor-pointer"
                         style={{
                           borderColor: active

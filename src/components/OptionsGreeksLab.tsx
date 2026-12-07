@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import { MARKETS_BY_SYMBOL, MARKET_LIST } from '../data/markets';
 import {
   SURFACE_MONEYNESS_PCTS,
@@ -134,40 +134,47 @@ export const OptionsGreeksLab: React.FC<OptionsGreeksLabProps> = ({
   const volDecimal = ivPct / 100;
   const rateDecimal = riskFreePct / 100;
 
+  const deferredStrategy = useDeferredValue(strategy);
+  const deferredSpot = useDeferredValue(liveSpot);
+  const deferredDte = useDeferredValue(dteDays);
+  const deferredVol = useDeferredValue(volDecimal);
+  const deferredRate = useDeferredValue(rateDecimal);
+  const deferredContracts = useDeferredValue(contracts);
+
   const analysis = useMemo(
     () =>
       analyzeOptionStrategy({
-        strategy,
-        spot: liveSpot,
-        dteDays,
-        volatility: volDecimal,
-        riskFreeRate: rateDecimal,
-        contracts,
+        strategy: deferredStrategy,
+        spot: deferredSpot,
+        dteDays: deferredDte,
+        volatility: deferredVol,
+        riskFreeRate: deferredRate,
+        contracts: deferredContracts,
         gridPoints: 61,
       }),
-    [strategy, liveSpot, dteDays, volDecimal, rateDecimal, contracts],
+    [deferredStrategy, deferredSpot, deferredDte, deferredVol, deferredRate, deferredContracts],
   );
 
   const atmReference = useMemo(
     () =>
       calculateBlackScholes({
-        spot: liveSpot,
-        strike: liveSpot,
-        dteDays,
-        volatility: volDecimal,
-        riskFreeRate: rateDecimal,
+        spot: deferredSpot,
+        strike: deferredSpot,
+        dteDays: deferredDte,
+        volatility: deferredVol,
+        riskFreeRate: deferredRate,
       }),
-    [liveSpot, dteDays, volDecimal, rateDecimal],
+    [deferredSpot, deferredDte, deferredVol, deferredRate],
   );
 
   const ivSmile = useMemo(
-    () => buildIvSmileSeries(liveSpot, dteDays, volDecimal, rateDecimal),
-    [liveSpot, dteDays, volDecimal, rateDecimal],
+    () => buildIvSmileSeries(deferredSpot, deferredDte, deferredVol, deferredRate),
+    [deferredSpot, deferredDte, deferredVol, deferredRate],
   );
 
   const greeksSurface = useMemo(
-    () => buildGreeksSurface(liveSpot, volDecimal, rateDecimal),
-    [liveSpot, volDecimal, rateDecimal],
+    () => buildGreeksSurface(deferredSpot, deferredVol, deferredRate),
+    [deferredSpot, deferredVol, deferredRate],
   );
 
   const activeMeta =
@@ -237,8 +244,10 @@ export const OptionsGreeksLab: React.FC<OptionsGreeksLabProps> = ({
               type="button"
               data-testid={`opt-strategy-${st.id}`}
               onClick={() => {
-                setStrategy(st.id);
-                setHoverIdx(null);
+                startTransition(() => {
+                  setStrategy(st.id);
+                  setHoverIdx(null);
+                });
               }}
               className="panel-card rounded-lg p-3 text-left transition-all cursor-pointer"
               style={{
@@ -749,7 +758,7 @@ export const OptionsGreeksLab: React.FC<OptionsGreeksLabProps> = ({
                 key={m.id}
                 type="button"
                 data-testid={`opt-surface-metric-${m.id}`}
-                onClick={() => setSurfaceMetric(m.id)}
+                onClick={() => startTransition(() => setSurfaceMetric(m.id))}
                 className="px-2 py-0.5 rounded font-semibold cursor-pointer"
                 style={{
                   backgroundColor:

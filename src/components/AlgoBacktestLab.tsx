@@ -1,4 +1,4 @@
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, startTransition, useDeferredValue, useMemo, useState } from 'react';
 import { MARKET_LIST } from '../data/markets';
 import { DEFAULT_BACKTEST_CONFIG, runBacktest } from '../engines/backtester';
 import type { Translations } from '../i18n/translations';
@@ -64,10 +64,11 @@ export const AlgoBacktestLab: React.FC<AlgoBacktestLabProps> = ({
     );
   };
 
+  const deferredConfig = useDeferredValue(config);
   const result = useMemo(() => {
     void runCounter;
-    return runBacktest(config);
-  }, [config, runCounter]);
+    return runBacktest(deferredConfig);
+  }, [deferredConfig, runCounter]);
 
   const fmtMoney = (v: number) => {
     if (config.capitalCurrency === 'VND') {
@@ -189,7 +190,7 @@ export const AlgoBacktestLab: React.FC<AlgoBacktestLabProps> = ({
               key={sid}
               type="button"
               data-testid={`strategy-card-${sid}`}
-              onClick={() => setConfig((prev) => ({ ...prev, strategy: sid }))}
+              onClick={() => startTransition(() => setConfig((prev) => ({ ...prev, strategy: sid })))}
               className="panel-card rounded-lg p-3 text-left transition-all cursor-pointer"
               style={{
                 borderColor: active ? 'var(--accent-amber)' : 'var(--border-hairline)',

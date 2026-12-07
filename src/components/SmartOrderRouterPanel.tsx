@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import { MARKETS_BY_SYMBOL, MARKET_LIST } from '../data/markets';
 import { optimizeSmartOrderRoute } from '../engines/smartRouterEngine';
 import type { Translations } from '../i18n/translations';
@@ -56,16 +56,22 @@ export const SmartOrderRouterPanel: React.FC<SmartOrderRouterPanelProps> = ({
   const cfg = MARKETS_BY_SYMBOL[symbol];
   const refPrice = markets[symbol]?.lastPrice ?? cfg.basePrice;
 
+  const deferredSymbol = useDeferredValue(symbol);
+  const deferredSide = useDeferredValue(side);
+  const deferredOrderNotionalUsd = useDeferredValue(orderNotionalUsd);
+  const deferredRefPrice = useDeferredValue(refPrice);
+  const deferredUrgency = useDeferredValue(urgency);
+
   const result: SorResult = useMemo(
     () =>
       optimizeSmartOrderRoute({
-        symbol,
-        side,
-        orderNotionalUsd,
-        referencePrice: refPrice,
-        urgency,
+        symbol: deferredSymbol,
+        side: deferredSide,
+        orderNotionalUsd: deferredOrderNotionalUsd,
+        referencePrice: deferredRefPrice,
+        urgency: deferredUrgency,
       }),
-    [symbol, side, orderNotionalUsd, refPrice, urgency],
+    [deferredSymbol, deferredSide, deferredOrderNotionalUsd, deferredRefPrice, deferredUrgency],
   );
 
   const priceDecimals = cfg.priceDecimals + 1;
@@ -218,7 +224,7 @@ export const SmartOrderRouterPanel: React.FC<SmartOrderRouterPanelProps> = ({
                   key={p.value}
                   type="button"
                   data-testid={`sor-preset-${p.value}`}
-                  onClick={() => setOrderNotionalUsd(p.value)}
+                  onClick={() => startTransition(() => setOrderNotionalUsd(p.value))}
                   className="px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer"
                   style={{
                     borderColor: active ? 'var(--accent-amber)' : 'var(--border-hairline)',
@@ -249,7 +255,7 @@ export const SmartOrderRouterPanel: React.FC<SmartOrderRouterPanelProps> = ({
                   key={opt.id}
                   type="button"
                   data-testid={`sor-urgency-${opt.id}`}
-                  onClick={() => setUrgency(opt.id)}
+                  onClick={() => startTransition(() => setUrgency(opt.id))}
                   className="p-2 rounded border text-left cursor-pointer transition-colors"
                   style={{
                     borderColor: active ? 'var(--accent-cyan)' : 'var(--border-hairline)',

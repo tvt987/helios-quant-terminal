@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { MARKETS_BY_SYMBOL, TIMEFRAMES, roundToTick } from '../data/markets';
 import {
   DEFAULT_VISIBLE_BARS,
@@ -131,7 +139,8 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
   const rrHitboxesRef = useRef<RiskRewardHitbox[]>([]);
 
   const cfg = MARKETS_BY_SYMBOL[symbol];
-  const bundle = useMemo(() => computeAllIndicators(candles), [candles]);
+  const deferredCandles = useDeferredValue(candles);
+  const bundle = useMemo(() => computeAllIndicators(deferredCandles), [deferredCandles]);
   const drawings = drawingsBySymbol[symbol] ?? [];
 
   const setSymbolDrawings = useCallback(
@@ -330,6 +339,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
     let rafId = 0;
     let isDisposed = false;
     let isVisible = true;
+    let isBgPaused = false;
     let lastTime = performance.now();
     let smoothedHoverX: number | null = null;
     let smoothedHoverY: number | null = null;
@@ -431,7 +441,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
         !shouldRunRafLoop({
           isVisible,
           isDocumentHidden: document.hidden,
-          isPaused: !isLiveRef.current,
+          isPaused: !isLiveRef.current || isBgPaused,
         })
       ) {
         fpsSampler.reset();
@@ -456,7 +466,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
         shouldRunRafLoop({
           isVisible,
           isDocumentHidden: document.hidden,
-          isPaused: !isLiveRef.current,
+          isPaused: !isLiveRef.current || isBgPaused,
         })
       ) {
         rafId = window.requestAnimationFrame(animate);
@@ -469,7 +479,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
         shouldRunRafLoop({
           isVisible,
           isDocumentHidden: document.hidden,
-          isPaused: !isLiveRef.current,
+          isPaused: !isLiveRef.current || isBgPaused,
         })
       ) {
         if (rafId === 0) {
@@ -485,7 +495,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
         }
         fpsSampler.reset();
         setFpsTelemetry({ fps: 0, frameMs: 0, paused: true });
-        if (isVisible && !document.hidden) {
+        if (isVisible && !document.hidden && !isBgPaused) {
           paintCanvas(0);
         }
       }
@@ -514,6 +524,19 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
       syncLoop();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const onPauseBg = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ paused?: boolean } | boolean>).detail;
+      if (typeof detail === 'boolean') {
+        isBgPaused = detail;
+      } else if (detail && typeof detail.paused === 'boolean') {
+        isBgPaused = detail.paused;
+      } else {
+        isBgPaused = true;
+      }
+      syncLoop();
+    };
+    window.addEventListener('tvt:pause-bg-webgl', onPauseBg);
     syncLoop();
 
     return () => {
@@ -523,6 +546,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
         rafId = 0;
       }
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('tvt:pause-bg-webgl', onPauseBg);
       io?.disconnect();
       unsubReduced();
     };
@@ -736,7 +760,9 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
   const activeAbsIdx = startIdx + activeLocalIdx;
 
   const toggleLayer = (key: keyof ChartLayerToggles) => {
-    setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+    startTransition(() => {
+      setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+    });
   };
 
   const layerChips: { key: keyof ChartLayerToggles; label: string; dotColor: string }[] = [
@@ -795,7 +821,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
                 key={tf}
                 type="button"
                 data-testid={`tf-btn-${tf}`}
-                onClick={() => onTimeframeChange(tf)}
+                onClick={() => startTransition(() => onTimeframeChange(tf))}
                 className="px-1.5 py-0.5 text-[10.5px] font-mono-num font-semibold rounded transition-colors cursor-pointer"
                 style={{
                   backgroundColor: active ? 'var(--accent-amber)' : 'transparent',
@@ -846,7 +872,7 @@ export const QuantChartCanvas: React.FC<QuantChartCanvasProps> = ({
                 key={chip.key}
                 type="button"
                 data-testid={`ind-toggle-${chip.key}`}
-                onClick={() => onToggleIndicator(chip.key)}
+                onClick={() => startTransition(() => onToggleIndicator(chip.key))}
                 className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono-num font-medium rounded border transition-all cursor-pointer"
                 style={{
                   borderColor: on ? chip.dotColor : 'var(--border-hairline)',

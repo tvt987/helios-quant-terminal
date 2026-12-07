@@ -2092,12 +2092,36 @@ export class HeliosWebgl2HybridEngine {
     this.drawFrame(nowMs);
   };
 
+  private cancelScheduledLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.paceTimerId !== null) {
+      clearTimeout(this.paceTimerId);
+      this.paceTimerId = null;
+    }
+  }
+
+  private syncPauseTelemetryAndLoop(): void {
+    const effectivelyPaused =
+      this.isDisposed ||
+      this.isDocumentHidden ||
+      !this.isInViewport ||
+      this.isBgPaused ||
+      Boolean(this.state?.isPaused);
+    this.telemetry.setPaused(effectivelyPaused);
+    if (effectivelyPaused) {
+      this.cancelScheduledLoop();
+    } else {
+      this.scheduleLoop(0);
+    }
+  }
+
   private readonly onVisChange = (): void => {
     if (typeof document === 'undefined') return;
     this.isDocumentHidden = document.hidden;
-    if (!this.isDocumentHidden && this.isInViewport && !this.isBgPaused && !this.state?.isPaused) {
-      this.scheduleLoop(0);
-    }
+    this.syncPauseTelemetryAndLoop();
   };
 
   private readonly onPauseBgWebgl = (ev: Event): void => {
@@ -2109,9 +2133,7 @@ export class HeliosWebgl2HybridEngine {
     } else {
       this.isBgPaused = true;
     }
-    if (!this.isBgPaused && !this.isDocumentHidden && this.isInViewport && !this.state?.isPaused) {
-      this.scheduleLoop(0);
-    }
+    this.syncPauseTelemetryAndLoop();
   };
 
   private attachObservers(): void {
@@ -2132,9 +2154,7 @@ export class HeliosWebgl2HybridEngine {
           const e = entries[0];
           if (!e) return;
           this.isInViewport = e.isIntersecting;
-          if (this.isInViewport && !this.isDocumentHidden && !this.isBgPaused && !this.state?.isPaused) {
-            this.scheduleLoop(0);
-          }
+          this.syncPauseTelemetryAndLoop();
         },
         { threshold: 0.05 },
       );

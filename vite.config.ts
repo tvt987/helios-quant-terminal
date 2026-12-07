@@ -7,6 +7,16 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     sourcemap: false,
+    modulePreload: {
+      resolveDependencies(_filename, deps) {
+        return deps.filter(
+          (dep) =>
+            !dep.includes('ProjectDocsDrawer') &&
+            !dep.includes('workbench-deep') &&
+            !dep.includes('GridSearchHeatmapPanel'),
+        );
+      },
+    },
     rollupOptions: {
       output: {
         manualChunks(rawId) {
@@ -14,6 +24,7 @@ export default defineConfig({
           const id = rawId.split('\\').join('/');
 
           if (
+            id.includes('vite/preload-helper') ||
             id.includes('node_modules/react/') ||
             id.includes('node_modules/react-dom/') ||
             id.includes('node_modules/scheduler/')
@@ -44,19 +55,21 @@ export default defineConfig({
             return 'workbench-deep';
           }
 
-          // Eager WebGL2 Hybrid Stage + Core L2/BSM Quant Engines + Wave 18 Living World Director
+          // Eager WebGL2 Hybrid Stage + Core L2/BSM Quant Engines + Wave 18 Living World + Wave 19H Foley & shared UI utils
           if (
             id.includes('/src/graphics/') ||
             id.includes('/src/components/HeliosHybridStage') ||
             id.includes('/src/components/QuantLivingOverlay') ||
+            id.includes('/src/components/Icons') ||
+            id.includes('/src/utils/exportAndPayment') ||
+            id.includes('/src/utils/studioMotion') ||
             id.includes('/src/data/markets') ||
             id.includes('/src/engines/matchingEngine') ||
             id.includes('/src/engines/optionsGreeksEngine') ||
             id.includes('/src/engines/correlationEngine') ||
             id.includes('/src/engines/bookmapBattleEngine') ||
-            id.includes('/src/engines/goldenParityEngine') ||
             id.includes('/src/engines/quantActivityDirector') ||
-            id.includes('/src/engines/apiClient') ||
+            id.includes('/src/engines/quantAudioFoley') ||
             id.includes('/src/i18n/translations')
           ) {
             return 'quant-stage';

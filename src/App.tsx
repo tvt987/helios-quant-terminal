@@ -1,4 +1,13 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { DeskRightRail } from './components/DeskRightRail';
 import type { DeepWorkbenchTab } from './components/DeepQuantWorkbench';
 import { HeliosHybridStage } from './components/HeliosHybridStage';
@@ -22,6 +31,8 @@ import {
   revalueAccountPositions,
   simulateMarketTick,
 } from './engines/matchingEngine';
+import type { QuantActivityPhaseId } from './engines/quantActivityDirector';
+import { QuantAudioFoley, type VolAlertKind } from './engines/quantAudioFoley';
 import type {
   HybridCanvasMode,
   LightingPreset,
@@ -136,7 +147,14 @@ export const App: React.FC = () => {
   const [licenseOpen, setLicenseOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [docsOpen, setDocsOpen] = useState<boolean>(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
   const [resetViewSeq, setResetViewSeq] = useState<number>(0);
+
+  // Wave 19H Opt-In Procedural Web Audio Institutional Desk Foley (zero AudioContext until click)
+  const audioFoleyRef = useRef<QuantAudioFoley | null>(null);
+  const docsOpenRef = useRef<boolean>(docsOpen);
+  const bgPausedRef = useRef<boolean>(false);
+  docsOpenRef.current = docsOpen;
 
   // Deferred single `workbench-deep` chunk state (mounts on scroll or Deep Workbench click -> <=3 eager T=0 JS chunks!)
   const [workbenchMounted, setWorkbenchMounted] = useState<boolean>(false);
@@ -196,6 +214,53 @@ export const App: React.FC = () => {
     saveDeskSnapshot(account);
   }, [account]);
 
+  // Mount opt-in procedural Web Audio controller & background pause tracker (0 AudioContext at T=0)
+  useEffect(() => {
+    const foley = new QuantAudioFoley();
+    audioFoleyRef.current = foley;
+
+    const onPauseBg = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ paused?: boolean } | boolean>).detail;
+      if (typeof detail === 'boolean') {
+        bgPausedRef.current = detail;
+      } else if (detail && typeof detail.paused === 'boolean') {
+        bgPausedRef.current = detail.paused;
+      } else {
+        bgPausedRef.current = true;
+      }
+    };
+    window.addEventListener('tvt:pause-bg-webgl', onPauseBg);
+
+    return () => {
+      window.removeEventListener('tvt:pause-bg-webgl', onPauseBg);
+      foley.dispose();
+      audioFoleyRef.current = null;
+    };
+  }, []);
+
+  // Auto-silence institutional audio immediately when Docs drawer opens or live engine pauses
+  useEffect(() => {
+    audioFoleyRef.current?.setExternalPause(docsOpen || !isLive);
+  }, [docsOpen, isLive]);
+
+  const handleToggleSound = useCallback(() => {
+    const foley = audioFoleyRef.current;
+    if (!foley) return;
+    const nextEnabled = foley.toggle();
+    setSoundEnabled(nextEnabled);
+    if (nextEnabled) {
+      foley.playPhaseTransition('delta-hedge');
+    }
+  }, []);
+
+  const handlePhaseTransitionSound = useCallback((phaseId: QuantActivityPhaseId) => {
+    audioFoleyRef.current?.playPhaseTransition(phaseId);
+  }, []);
+
+  const handleVolAlertSound = useCallback((kind: VolAlertKind) => {
+    audioFoleyRef.current?.playVolAlert(kind);
+  }, []);
+
   // Mount deferred `workbench-deep` chunk automatically when user scrolls toward below-fold section
   useEffect(() => {
     if (workbenchMounted) return;
@@ -219,12 +284,12 @@ export const App: React.FC = () => {
     );
   }, [activeSymbol, timeframe]);
 
-  // Quantized institutional tick engine (>=1250ms default, never inside rAF — Rule 9)
+  // Quantized institutional tick engine (>=1250ms default, never inside rAF — Rule 9; 0% CPU when hidden or Docs open)
   useEffect(() => {
     if (!isLive) return;
     const intervalMs = speed === 3 ? 650 : 1400;
     const timer = window.setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || docsOpenRef.current || bgPausedRef.current) return;
       const now = Date.now();
       const prevMarkets = marketsRef.current;
       const nextMarkets = { ...prevMarkets };
@@ -252,9 +317,14 @@ export const App: React.FC = () => {
       accountRef.current = nextAcc;
       bookmapRef.current = nextBookmap;
 
-      setMarkets(nextMarkets);
-      setAccount(nextAcc);
-      setBookmap(nextBookmap);
+      const deltaDir = activeMkt.lastPrice - prevMarkets[sym].lastPrice;
+      audioFoleyRef.current?.playTapeTick(deltaDir);
+
+      startTransition(() => {
+        setMarkets(nextMarkets);
+        setAccount(nextAcc);
+        setBookmap(nextBookmap);
+      });
     }, intervalMs);
 
     return () => window.clearInterval(timer);
@@ -321,10 +391,13 @@ export const App: React.FC = () => {
 
   const activeMarket = markets[activeSymbol];
   const activeCfg = MARKETS_BY_SYMBOL[activeSymbol];
-  const risk = useMemo(() => computeDeskRiskSummary(account), [account]);
+  const deferredAccount = useDeferredValue(account);
+  const deferredActiveBook = useDeferredValue(activeMarket.book);
+
+  const risk = useMemo(() => computeDeskRiskSummary(deferredAccount), [deferredAccount]);
   const orderFlow = useMemo(
-    () => computeOrderFlowImbalance(activeMarket.book, 10),
-    [activeMarket.book],
+    () => computeOrderFlowImbalance(deferredActiveBook, 10),
+    [deferredActiveBook],
   );
 
   const activeRestingOrders = useMemo(
@@ -377,11 +450,13 @@ export const App: React.FC = () => {
       const cfg = MARKETS_BY_SYMBOL[request.symbol];
       const prefix = customReason ? `[${customReason}] ` : '';
       if (exec.result.status === 'filled') {
+        audioFoleyRef.current?.playOrderFill(request.side, 1.0);
         setLastFeedback({
           text: `${prefix}FILLED ${request.side.toUpperCase()} ${exec.result.filledQty.toFixed(cfg.qtyDecimals)} @ ${exec.result.vwapPrice.toFixed(cfg.priceDecimals)} (${exec.result.slippageBps.toFixed(2)} bps)`,
           tone: 'ok',
         });
       } else {
+        audioFoleyRef.current?.playOrderFill(request.side, 0.55);
         setLastFeedback({
           text: `${prefix}${exec.result.status.toUpperCase()} ${request.side.toUpperCase()} ${exec.result.remainingQty.toFixed(cfg.qtyDecimals)} @ ${exec.result.vwapPrice.toFixed(cfg.priceDecimals)}`,
           tone: 'info',
@@ -456,10 +531,13 @@ export const App: React.FC = () => {
   // Jump to Deep Quant Workbench (keeps ~435px of live WebGL2 <canvas> visible above ~465px of HDR & SLO Lab!)
   const handleJumpToWorkbench = useCallback(
     (targetTab: DeepWorkbenchTab = 'hdr-chaos') => {
-      setWorkbenchMounted(true);
-      setDeepTab(targetTab);
-      setCanvasMode('bookmap');
-      setVolRegime('vol-spike');
+      audioFoleyRef.current?.playVolAlert('gamma-squeeze');
+      startTransition(() => {
+        setWorkbenchMounted(true);
+        setDeepTab(targetTab);
+        setCanvasMode('bookmap');
+        setVolRegime('vol-spike');
+      });
 
       // Inject a deterministic institutional sweep so Bookmap bubbles print live
       const sym = activeSymbolRef.current;
@@ -701,7 +779,7 @@ export const App: React.FC = () => {
                 key={m.symbol}
                 type="button"
                 data-testid={`market-pill-${m.symbol}`}
-                onClick={() => setActiveSymbol(m.symbol)}
+                onClick={() => startTransition(() => setActiveSymbol(m.symbol))}
                 className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border font-mono-num text-[10.5px] cursor-pointer whitespace-nowrap"
                 style={{
                   borderColor: isSelected ? 'var(--accent-amber)' : 'var(--border-hairline)',
@@ -769,6 +847,10 @@ export const App: React.FC = () => {
               isLive={isLive}
               resetSeq={resetViewSeq}
               locale={locale}
+              soundEnabled={soundEnabled}
+              onToggleSound={handleToggleSound}
+              onPhaseTransitionSound={handlePhaseTransitionSound}
+              onVolAlertSound={handleVolAlertSound}
             />
           </div>
 
